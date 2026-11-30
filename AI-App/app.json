@@ -6,7 +6,6 @@
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "scheme": "ai-app",
     "ios": {
       "supportsTablet": true,
@@ -22,7 +21,6 @@
     },
     "android": {
       "package": "com.aiadmin.app",
-      "usesCleartextTraffic": true,
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE",
@@ -51,7 +49,8 @@
           "microphonePermission": false
         }
       ],
-      "./plugins/withCleartext"
+      "./plugins/withCleartext",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
