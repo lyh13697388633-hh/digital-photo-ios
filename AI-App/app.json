@@ -1,0 +1,60 @@
+{
+  "expo": {
+    "name": "digital-photo-frame",
+    "slug": "ai-app",
+    "version": "1.0.0",
+    "icon": "./assets/icon.png",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "scheme": "ai-app",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.aiadmin.app",
+      "infoPlist": {
+        "NSBluetoothAlwaysUsageDescription": "用于搜索并连接电子相框，完成配网与控制",
+        "NSLocalNetworkUsageDescription": "用于在局域网内访问你的电子相框",
+        "NSPhotoLibraryUsageDescription": "用于选择照片上传到电子相框",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.aiadmin.app",
+      "usesCleartextTraffic": true,
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE",
+        "NEARBY_WIFI_DEVICES",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-dev-client",
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "用于选择照片上传到电子相框",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      "./plugins/withCleartext"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

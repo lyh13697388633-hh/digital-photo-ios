@@ -1,0 +1,50 @@
+# dependencies
+node_modules/
+
+# Expo / Next / build outputs
+.expo/
+.next/
+dist/
+build/
+.cache/
+.turbo/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# environment files (keep examples)
+.env
+.env.*
+!**/.env.example
+
+# AI-Admin-System generated prisma
+AI-Admin-System/src/generated/prisma/
+
+# Expo prebuild native project (regenerate with npx expo prebuild)
+AI-App/ios/
+AI-App/android/
+
+# Android / Gradle / native build caches
+.gradle/
+.cxx/
+.kotlin/
+local.properties
+
+# build artifacts and signing material
+*.apk
+*.aab
+*.jks
+*.keystore
+*.key
+*.p12
+*.p8
+*.mobileprovision
+
+# probe evidence is local-only
+tools/ble-probe/logs/
+
+# misc
+.DS_Store
+Thumbs.db
+*.pem
+*.log
