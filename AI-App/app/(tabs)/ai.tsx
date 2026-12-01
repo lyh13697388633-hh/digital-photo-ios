@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { Button, Dialog, Portal, Text } from "react-native-paper";
@@ -14,6 +13,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../../src/i18n";
+import { ImeTextInput } from "../../src/components/ImeTextInput";
 import { palette } from "../../src/theme";
 import { useApiKey } from "../../src/store/aiSettings";
 import { useAiWorks } from "../../src/store/aiWorks";
@@ -80,7 +80,7 @@ export default function AiCreative() {
       <Text style={styles.subtitle}>{t("用一句话，生成新的画面")}</Text>
 
       <View style={styles.card}>
-        <TextInput
+        <ImeTextInput
           value={prompt}
           onChangeText={(v) => {
             setPrompt(v);

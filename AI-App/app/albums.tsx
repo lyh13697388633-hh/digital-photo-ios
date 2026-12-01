@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { FlatList, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Button, Dialog, HelperText, IconButton, Portal, Text, TextInput } from "react-native-paper";
+import { FlatList, StyleSheet, TextInput as NativeTextInput, TouchableOpacity, View } from "react-native";
+import { Button, Dialog, HelperText, IconButton, Portal, Text } from "react-native-paper";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -192,11 +192,22 @@ export default function Albums() {
         <Dialog visible={createOpen} onDismiss={() => setCreateOpen(false)}>
           <Dialog.Title>{t("新建相册")}</Dialog.Title>
           <Dialog.Content>
-            <TextInput
-              label={t("相册名称")}
-              value={createValue}
+            {/* Uncontrolled on purpose, like the device-name field: paper always hands
+                the native input a `value`, and on iOS that write-back lands while the
+                IME is still composing, so hanzi cannot be picked at all here. */}
+            <NativeTextInput
+              key={String(createOpen)}
+              defaultValue={createValue}
               onChangeText={setCreateValue}
-              mode="outlined"
+              onEndEditing={(e) => setCreateValue(e.nativeEvent.text ?? "")}
+              placeholder={t("相册名称")}
+              placeholderTextColor={palette.textSecondary}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="done"
+              onSubmitEditing={doCreate}
+              editable={!busy}
+              style={styles.nameInput}
             />
             <Text style={styles.hint}>{t("将作为设备目录名，建议使用英文/数字")}</Text>
             {error && <HelperText type="error">{error}</HelperText>}
@@ -248,4 +259,15 @@ const styles = StyleSheet.create({
   createBtn: { borderRadius: 28 },
   createBtnContent: { height: 56 },
   hint: { color: palette.textSecondary, fontSize: 12, marginTop: 8 },
+  nameInput: {
+    borderWidth: 1,
+    borderColor: "#EDE2D3",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 48,
+    fontSize: 16,
+    color: palette.text,
+    backgroundColor: "#FAF5ED",
+  },
 });

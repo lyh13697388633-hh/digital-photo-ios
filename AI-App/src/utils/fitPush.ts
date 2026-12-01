@@ -47,7 +47,17 @@ export async function fitToCache(
   const fs = await import("expo-file-system");
   const t0 = Date.now();
   const dest = new fs.File(fs.Paths.cache, `src_${Date.now()}.jpg`);
-  const downloadOnce = () => fs.File.downloadFileAsync(api.imageUrl(path), dest);
+  // expo-file-system never gives up on its own, so a stalled link held this open
+  // forever. Three minutes is roomier than a 240KB file needs at the ~2KB/s measured
+  // on a -86dBm frame, and this now runs in the background where a loss is only
+  // cosmetic: the original is already on the panel.
+  const downloadOnce = () =>
+    Promise.race([
+      fs.File.downloadFileAsync(api.imageUrl(path), dest),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("下载超时")), 180000),
+      ),
+    ]);
   let downloaded: Awaited<ReturnType<typeof downloadOnce>>;
   try {
     downloaded = await downloadOnce();

@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, Dialog, HelperText, Portal, Text } from "react-native-paper";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../src/i18n";
+import { ImeTextInput } from "../src/components/ImeTextInput";
 import { palette } from "../src/theme";
 import { clearApiKey, DEFAULT_HOST, getApiHost, maskKey, setApiKey, setApiHost, useApiKey } from "../src/store/aiSettings";
 import { IMAGE_MODEL } from "../src/ai/dashscope";
@@ -54,7 +55,7 @@ export default function AiSettings() {
       <View style={styles.card}>
         <Text style={styles.label}>{t("阿里云百炼 API Key")}</Text>
         <View style={styles.inputRow}>
-          <TextInput
+          <ImeTextInput
             value={draft}
             onChangeText={setDraft}
             placeholder={apiKey ? maskKey(apiKey) : t("输入 sk- 开头的 Key")}
@@ -78,7 +79,7 @@ export default function AiSettings() {
 
         <Text style={styles.label}>{t("服务地址（可选）")}</Text>
         <View style={styles.inputRow}>
-          <TextInput
+          <ImeTextInput
             value={hostDraft}
             onChangeText={setHostDraft}
             placeholder={DEFAULT_HOST}

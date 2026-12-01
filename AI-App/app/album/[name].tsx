@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { DeviceImage } from "../../src/components/DeviceImage";
-import type { PickedFile } from "../../src/device/api";
+import type { DeviceApi, PickedFile } from "../../src/device/api";
 import { DeviceInfo, GalleryImage } from "../../src/device/types";
 import {
   resolveAlbumName,
@@ -28,7 +28,7 @@ import { useDevices } from "../../src/providers/DeviceProvider";
 import { useT } from "../../src/i18n";
 import { palette } from "../../src/theme";
 import { fitToScreen } from "../../src/utils/imageFit";
-import { cachedFitted, fittedName, fitToCache } from "../../src/utils/fitPush";
+import { cachedFitted, cachedName, fitToCache } from "../../src/utils/fitPush";
 import { getRotation, setRotation } from "../../src/store/imageRotation";
 import { isScreenAffected, updateScreenAfterDelete } from "../../src/utils/deletedPlayback";
 
@@ -46,7 +46,11 @@ export default function AlbumDetail() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+    note?: string;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [viewing, setViewing] = useState<GalleryImage | null>(null);
   const [deg, setDeg] = useState(0);
@@ -102,9 +106,19 @@ export default function AlbumDetail() {
         });
       }
       setBusy("上传中");
-      await api.uploadImages(dir, files, (done, total) => setProgress({ done, total }));
+      const { failed } = await api.uploadImages(
+        dir,
+        files,
+        (done, total, note) => setProgress({ done, total, note }),
+      );
       await queryClient.invalidateQueries({ queryKey: ["gallery", current?.sn, dir] });
       await queryClient.invalidateQueries({ queryKey: ["albums", current?.sn] });
+      if (failed.length > 0) {
+        const shown = failed.slice(0, 3).join("、") + (failed.length > 3 ? " 等" : "");
+        setToast(
+          `已上传 ${files.length - failed.length} 张，${failed.length} 张没传上去：${shown}。相框信号弱时容易丢，挪近路由器后重选这几张`,
+        );
+      }
     } catch (e) {
       setToast(t("上传失败：{msg}", { msg: (e as Error).message }));
     } finally {
@@ -156,31 +170,44 @@ export default function AlbumDetail() {
     if (!api || !viewing) return;
     setPlaying(true);
     const t0 = Date.now();
+    const source = viewing.name;
+    const angle = deg;
     try {
       await refreshConnection();
       console.log(`[push] 唤醒/确认在线 ${Date.now() - t0}ms`);
-      const t1 = Date.now();
-      const have = await cachedFitted(api);
-      console.log(`[push] 读隐藏相册清单 ${Date.now() - t1}ms（已裁剪 ${have.size} 张）`);
-      // Firmware top-left-crops anything not exactly panel-sized, so the image is
-      // re-fitted into the hidden cache gallery before /show (reused once cached).
-      const t2 = Date.now();
-      const image = await fitToCache(api, viewing.name, have, deg);
-      console.log(`[push] 补边与上传 ${Date.now() - t2}ms`);
-      const t3 = Date.now();
-      await api.show({ play_type: 0, image });
-      console.log(`[push] /show 返回 ${Date.now() - t3}ms · 合计 ${Date.now() - t0}ms`);
-      // The panel still needs 10-50s to switch, so follow /deviceInfo in the
-      // background instead of waiting for the next 30s poll.
+      // Push the original straight away. The old order (list the cache gallery, pull
+      // the full file down, re-fit it, push it back, only then /show) put three
+      // transfers ahead of the one request the user is waiting on, and on the ~2KB/s
+      // link of a distant frame it always ended in a timeout with nothing on screen.
+      // The panel may top-left crop it for a few seconds; the corrected copy follows
+      // in the background.
+      await api.show({ play_type: 0, image: source });
+      console.log(`[push] /show 原图返回 ${Date.now() - t0}ms`);
       queryClient.invalidateQueries({ queryKey: ["deviceInfo", current?.sn] });
-      void watchShownImage(api, queryClient, current?.sn ?? "", fittedName(image));
+      // Watch for the copy the refinement will end up showing; at angle 0 the cache
+      // name equals the original, and one watcher instead of two keeps `/deviceInfo`
+      // out of the way while the refinement is transferring.
+      void watchShownImage(api, queryClient, current?.sn ?? "", cachedName(source, angle));
       setViewing(null);
       setToast(t("已推送，相框正在刷新显示"));
+      void refinePlayback(api, current?.sn ?? "", source, angle);
     } catch (e) {
       console.warn(`[push] 推送失败: ${(e as Error).message}`);
       setToast(t("推送失败：{msg}", { msg: (e as Error).message }));
     } finally {
       setPlaying(false);
+    }
+  };
+
+  /** Produce the panel-sized copy after the picture is already up, then show it. */
+  const refinePlayback = async (frame: DeviceApi, sn: string, source: string, angle: number) => {
+    try {
+      const have = await cachedFitted(frame);
+      const image = await fitToCache(frame, source, have, angle);
+      await frame.show({ play_type: 0, image });
+      queryClient.invalidateQueries({ queryKey: ["deviceInfo", sn] });
+    } catch (e) {
+      console.warn(`[push] 后台补边失败，保持原图显示: ${(e as Error).message}`);
     }
   };
 
@@ -223,6 +250,13 @@ export default function AlbumDetail() {
         keyExtractor={(i) => i.name}
         renderItem={renderItem}
         numColumns={3}
+        // The frame serves one HTTP request at a time, and RN's default window keeps
+        // roughly twenty viewports of cells mounted, so an album of any size fires
+        // dozens of full-size downloads that all stall each other and the /show command.
+        windowSize={3}
+        initialNumToRender={6}
+        maxToRenderPerBatch={3}
+        removeClippedSubviews
         contentContainerStyle={styles.grid}
         ListEmptyComponent={
           images.isLoading ? null : <Text style={styles.empty}>{t("相册为空，点击下方添加图片")}</Text>
@@ -271,7 +305,13 @@ export default function AlbumDetail() {
         <View style={styles.progress}>
           <Text style={styles.progressText}>
             {t("上传中 {done}/{total}", { done: progress.done, total: progress.total })}
+            {progress.note ? ` · ${progress.note}` : ""}
           </Text>
+          {/* A weak link can hold one file for a minute; the overlay must not read as
+              a hang with no way out. Dismissing only hides it, the batch keeps running. */}
+          <Button mode="text" textColor="#FFFFFF" onPress={() => setProgress(null)}>
+            收起
+          </Button>
         </View>
       )}
 
@@ -397,6 +437,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     backgroundColor: "#000000AA",
     borderRadius: 16,
+    alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 8,
   },

@@ -107,33 +107,63 @@ export class DeviceApi {
     await this.http.delete("/gallery", { params: { name } });
   }
 
+  /**
+   * One POST per image, because the frame's HTTP server is serial. A weak link
+   * (measured sta_rssi -86) drops individual POSTs rather than the whole batch, so a
+   * failed file is retried and then skipped instead of aborting everything behind it.
+   * Throws only when nothing at all landed.
+   */
   async uploadImages(
     gallery: string,
     files: PickedFile[],
-    onProgress?: (done: number, total: number) => void,
-  ): Promise<UploadFileResult[]> {
+    onProgress?: (done: number, total: number, note?: string) => void,
+  ): Promise<{ results: UploadFileResult[]; failed: string[] }> {
     const results: UploadFileResult[] = [];
+    const failed: string[] = [];
+    let lastError: unknown = null;
     for (let i = 0; i < files.length; i++) {
-      const form = new FormData();
-      form.append("image[]", {
-        uri: files[i].uri,
-        name: files[i].name,
-        type: "image/jpeg",
-      } as unknown as Blob);
-      const { data } = await this.http.post<{ files?: UploadFileResult[] }>(
-        "/image/uploadMulti",
-        form,
-        {
-          params: { gallery, override: 1 },
-          headers: { "Content-Type": "multipart/form-data" },
-          timeout: 60000,
-        },
-      );
-      // top-level status is unstable; per-file status is authoritative
-      results.push(...(data.files ?? []));
+      let delivered = false;
+      // The frame tears its HTTP channel down `max_idle` seconds after the last
+      // request, and fitting a batch of files takes longer than that, so later
+      // uploads can be waiting on a sleeping device rather than a slow transfer.
+      // Nudge it awake per file, with a budget far shorter than the upload's.
+      await this.http.get("/whistle", { timeout: 3000 }).catch(() => undefined);
+      for (let attempt = 0; attempt < 2 && !delivered; attempt++) {
+        // A 60s timeout on a weak link is already conclusive; two attempts keep the
+        // worst case per image at about two minutes instead of three.
+        onProgress?.(i, files.length, attempt === 0 ? files[i].name : `${files[i].name} 重试中`);
+        // A sent FormData is consumed, so each retry rebuilds it.
+        const form = new FormData();
+        form.append("image[]", {
+          uri: files[i].uri,
+          name: files[i].name,
+          type: "image/jpeg",
+        } as unknown as Blob);
+        try {
+          const { data } = await this.http.post<{ files?: UploadFileResult[] }>(
+            "/image/uploadMulti",
+            form,
+            {
+              params: { gallery, override: 1 },
+              headers: { "Content-Type": "multipart/form-data" },
+              timeout: 60000,
+            },
+          );
+          // top-level status is unstable; per-file status is authoritative
+          results.push(...(data.files ?? []));
+          delivered = true;
+          lastError = null;
+        } catch (e) {
+          console.warn(`[upload] ${files[i].name} 第 ${attempt + 1} 次失败: ${(e as Error).message}`);
+          lastError = e;
+          if (attempt === 0) await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+      if (!delivered) failed.push(files[i].name);
       onProgress?.(i + 1, files.length);
     }
-    return results;
+    if (failed.length === files.length && lastError) throw lastError;
+    return { results, failed };
   }
 
   // firmware only honors the first `image` param and expects a bare file name,

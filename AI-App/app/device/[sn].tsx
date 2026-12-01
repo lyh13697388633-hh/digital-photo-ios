@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
-import { Button, Dialog, HelperText, Portal, Snackbar, Text, TextInput } from "react-native-paper";
+import { ScrollView, StyleSheet, Switch, TextInput as NativeTextInput, TouchableOpacity, View } from "react-native";
+import { Button, Dialog, HelperText, Portal, Snackbar, Text } from "react-native-paper";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,6 +16,7 @@ import { palette } from "../../src/theme";
 
 const CARD_BG = "#FAF5ED";
 const CARD_BORDER = "#EDE2D3";
+const PLACEHOLDER_COLOR = "#B8B0A6";
 const VALUE_COLOR = "#6B7280";
 
 const byteLength = (s: string) => new TextEncoder().encode(s).length;
@@ -148,18 +149,23 @@ export default function DeviceSettings() {
   }, [sn, current?.sn, devices, setCurrent]);
 
   useEffect(() => {
+    // A deviceInfo poll lands every 15–30s; re-seeding the draft while the dialog is
+    // open would rewrite the field and jump the byte-limit warning under the user.
+    if (nameDialog) return;
     setName(info.data?.name ?? current?.name ?? "");
-  }, [info.data?.name, current?.name]);
+  }, [nameDialog, info.data?.name, current?.name]);
 
   const record = devices.find((d) => d.sn === sn) ?? current;
 
   const saveName = async () => {
     if (!api || !record) return;
+    const value = name.trim();
+    if (!value) return;
     setSavingName(true);
     setNameError(null);
     try {
-      await api.settings({ name });
-      await upsert({ sn: record.sn, name, lastSeen: Date.now() });
+      await api.settings({ name: value });
+      await upsert({ sn: record.sn, name: value, lastSeen: Date.now() });
       await queryClient.invalidateQueries({ queryKey: ["deviceInfo", record.sn] });
       setNameDialog(false);
     } catch (e) {
@@ -378,7 +384,21 @@ export default function DeviceSettings() {
         <Dialog visible={nameDialog} onDismiss={() => setNameDialog(false)}>
           <Dialog.Title>{t("设备名称")}</Dialog.Title>
           <Dialog.Content>
-            <TextInput value={name} onChangeText={setName} mode="outlined" error={nameTooLong} />
+            {/* Uncontrolled on purpose: a `value` prop is written back into the field
+                while an IME is still composing, which commits the pinyin buffer in
+                front of the hanzi it stands for — and then trips the byte limit. */}
+            <NativeTextInput
+              key={String(nameDialog)}
+              defaultValue={name}
+              onChangeText={setName}
+              onEndEditing={(e) => setName(e.nativeEvent.text ?? "")}
+              placeholder={t("设备名称")}
+              placeholderTextColor={PLACEHOLDER_COLOR}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="done"
+              style={[styles.nameInput, nameTooLong && styles.nameInputError]}
+            />
             {nameTooLong || nameError ? (
               <HelperText type="error" visible>
                 {nameTooLong
@@ -507,4 +527,16 @@ const styles = StyleSheet.create({
   unbindBtn: { borderRadius: 28, borderColor: palette.danger, marginTop: 24 },
   unbindContent: { height: 52 },
   version: { textAlign: "center", color: palette.textSecondary, marginTop: 24, fontSize: 12 },
+  nameInput: {
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 48,
+    fontSize: 16,
+    color: palette.text,
+    backgroundColor: CARD_BG,
+  },
+  nameInputError: { borderColor: palette.danger },
 });
