@@ -187,6 +187,7 @@ export const en: Record<MessageKey, string> = {
   "上传失败：{msg}": "Upload failed: {msg}",
   "已推送，相框正在刷新显示": "Pushed; the frame is refreshing the display",
   "推送失败：{msg}": "Push failed: {msg}",
+  "正在生成旋转副本，请稍候（需先从相框下载）": "Creating the rotated copy, please wait (it downloads from the frame first)",
   "屏幕仍显示已删除的照片": "The screen still shows a deleted photo",
   "相框不会自动清除屏幕画面，可立即改为显示其他照片。": "The frame won't clear the screen on its own. You can switch to another photo now.",
   "相框不会自动清除屏幕画面，相册已空，可立即刷白。": "The frame won't clear the screen on its own. The album is empty, so you can blank the screen now.",

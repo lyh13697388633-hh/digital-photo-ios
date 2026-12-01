@@ -107,7 +107,12 @@ export default function Albums() {
               onPress={() => router.push({ pathname: "/album/[name]", params: { name: item.dir } })}
             >
               {item.cover ? (
-                <DeviceImage url={api?.imageUrl(item.cover.name) ?? ""} style={styles.cover} />
+                <DeviceImage
+                  url={api?.imageUrl(item.cover.name) ?? ""}
+                  style={styles.cover}
+                  variant="thumb"
+                  scope={current?.sn ?? ""}
+                />
               ) : (
                 <View style={[styles.cover, styles.coverEmpty]} />
               )}

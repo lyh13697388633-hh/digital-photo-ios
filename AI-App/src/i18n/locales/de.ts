@@ -187,6 +187,7 @@ export const de: Record<MessageKey, string> = {
   "上传失败：{msg}": "Hochladen fehlgeschlagen: {msg}",
   "已推送，相框正在刷新显示": "Gesendet, der Frame aktualisiert die Anzeige",
   "推送失败：{msg}": "Senden fehlgeschlagen: {msg}",
+  "正在生成旋转副本，请稍候（需先从相框下载）": "Gedrehte Kopie wird erstellt, bitte warten (sie wird zuerst vom Frame geladen)",
   "屏幕仍显示已删除的照片": "Der Bildschirm zeigt noch ein gelöschtes Foto",
   "相框不会自动清除屏幕画面，可立即改为显示其他照片。": "Der Rahmen löscht den Bildschirm nicht von selbst. Sie können jetzt ein anderes Foto anzeigen.",
   "相框不会自动清除屏幕画面，相册已空，可立即刷白。": "Der Rahmen löscht den Bildschirm nicht von selbst. Das Album ist leer, Sie können den Bildschirm jetzt weiß machen.",

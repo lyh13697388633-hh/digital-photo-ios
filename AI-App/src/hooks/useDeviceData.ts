@@ -1,5 +1,8 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { AI_ALBUM_DIR, isFitCacheGallery, type DeviceApi } from "../device/api";
+import { useSyncExternalStore } from "react";
+import type { AxiosError } from "axios";
+import { AI_ALBUM_DIR, isFitCacheGallery, pickIp, type DeviceApi } from "../device/api";
+import { imageGateBusy, subscribeImageGate } from "../device/imageGate";
 import { DeviceInfo, GalleryImage } from "../device/types";
 import { useDevices } from "../providers/DeviceProvider";
 import { albumNameKey, loadAlbumNames } from "../store/devices";
@@ -9,6 +12,7 @@ import type { MessageKey } from "../i18n/zh";
 export function useDeviceInfo() {
   const { api, current, upsert, connection, notifyDeviceOnline, notifyDeviceOffline } =
     useDevices();
+  const gateBusy = useSyncExternalStore(subscribeImageGate, imageGateBusy);
   return useQuery({
     queryKey: ["deviceInfo", current?.sn],
     queryFn: async () => {
@@ -22,30 +26,36 @@ export function useDeviceInfo() {
         await upsert({
           sn: info.sn,
           name: info.name,
-          ip: info.sta_ip || current!.ip,
+          ip: pickIp(info.sta_ip, current!.ip),
           version: info.version,
           battery: info.battery,
           btMac: info.bt_mac,
           lastSsid: info.sta_ssid || undefined,
           lastSeen: Date.now(),
         });
-        notifyDeviceOnline();
+        notifyDeviceOnline(current?.sn);
         return info;
       } catch (e) {
-        notifyDeviceOffline();
+        // 502 is the firmware's "another request owns me" answer, and image transfers earn it
+        // routinely — reading that as offline would flip the header to 重连中 while the user
+        // is only browsing an album.
+        if ((e as AxiosError).response?.status !== 502) notifyDeviceOffline(current?.sn);
         throw e;
       }
     },
     enabled: !!api,
     retry: 0,
     // Offline keeps a slow poll so the frame recovers on its own; needs-pairing
-    // requires user action, so polling there is pointless.
-    refetchInterval:
-      connection === "needs-pairing"
-        ? false
-        : connection === "offline" || connection === "reconnecting"
-          ? 15_000
-          : 30_000,
+    // requires user action, so polling there is pointless. While thumbnails are
+    // transferring, poll even slower rather than queueing behind them for nothing.
+    refetchInterval: () =>
+      gateBusy
+        ? 60_000
+        : connection === "needs-pairing"
+          ? false
+          : connection === "offline" || connection === "reconnecting"
+            ? 15_000
+            : 30_000,
   });
 }
 

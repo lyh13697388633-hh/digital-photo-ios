@@ -187,6 +187,7 @@ export const es: Record<MessageKey, string> = {
   "上传失败：{msg}": "Error al subir: {msg}",
   "已推送，相框正在刷新显示": "Enviado; el marco está actualizando la pantalla",
   "推送失败：{msg}": "Error al enviar: {msg}",
+  "正在生成旋转副本，请稍候（需先从相框下载）": "Creando la copia girada; espera (primero se descarga del marco)",
   "屏幕仍显示已删除的照片": "La pantalla aún muestra una foto eliminada",
   "相框不会自动清除屏幕画面，可立即改为显示其他照片。": "El marco no borra la pantalla por sí solo. Puedes mostrar otra foto ahora.",
   "相框不会自动清除屏幕画面，相册已空，可立即刷白。": "El marco no borra la pantalla por sí solo. El álbum está vacío, puedes dejar la pantalla en blanco ahora.",

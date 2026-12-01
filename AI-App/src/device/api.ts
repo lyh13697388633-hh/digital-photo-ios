@@ -37,6 +37,12 @@ export function isFitCacheGallery(name: string): boolean {
   return name === LEGACY_FIT_CACHE_GALLERY || name === FIT_CACHE_GALLERY;
 }
 
+/** Firmware reports `0.0.0.0` while it is still re-associating; adopting it would poison
+ * every image URL built from the record. */
+export function pickIp(staIp: string | undefined, fallback: string): string {
+  return staIp && staIp !== "0.0.0.0" ? staIp : fallback;
+}
+
 export class DeviceApi {
   private http;
 
@@ -47,9 +53,14 @@ export class DeviceApi {
     this.http = deviceClient(ip, token);
   }
 
+  /**
+   * `/gallery` returns directory names decoded (设备1's default album is literally 相册), but the
+   * firmware's HTTP parser aborts the connection on raw non-ASCII bytes in the request line
+   * (curl: (52) empty reply) and answers the percent-encoded form with 200.
+   */
   imageUrl(path: string): string {
     const clean = path.startsWith("/") ? path : `/${path}`;
-    return `http://${this.ip}${clean}`;
+    return `http://${this.ip}${clean.split("/").map(encodeURIComponent).join("/")}`;
   }
 
   async deviceInfo(): Promise<DeviceInfo> {

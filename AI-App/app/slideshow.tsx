@@ -302,7 +302,12 @@ export default function Slideshow() {
               style={styles.pickList}
               renderItem={({ item }) => (
                 <View style={styles.pickCell}>
-                  <DeviceImage url={api?.imageUrl(item.name) ?? ""} style={styles.pickThumb} />
+                  <DeviceImage
+                    url={api?.imageUrl(item.name) ?? ""}
+                    style={styles.pickThumb}
+                    variant="thumb"
+                    scope={current?.sn ?? ""}
+                  />
                   <View style={styles.pickCheck}>
                     <Checkbox
                       status={inList(item.name) ? "checked" : "unchecked"}

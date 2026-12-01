@@ -187,6 +187,7 @@ export const pt: Record<MessageKey, string> = {
   "上传失败：{msg}": "Falha no envio: {msg}",
   "已推送，相框正在刷新显示": "Enviado; a moldura está atualizando a exibição",
   "推送失败：{msg}": "Falha ao enviar: {msg}",
+  "正在生成旋转副本，请稍候（需先从相框下载）": "Criando a cópia girada, aguarde (primeiro ela é baixada da moldura)",
   "屏幕仍显示已删除的照片": "A tela ainda mostra uma foto excluída",
   "相框不会自动清除屏幕画面，可立即改为显示其他照片。": "O porta-retratos não limpa a tela sozinho. Você pode mostrar outra foto agora.",
   "相框不会自动清除屏幕画面，相册已空，可立即刷白。": "O porta-retratos não limpa a tela sozinho. O álbum está vazio, você pode deixar a tela em branco agora.",

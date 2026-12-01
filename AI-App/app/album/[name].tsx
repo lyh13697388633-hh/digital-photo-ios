@@ -28,7 +28,8 @@ import { useDevices } from "../../src/providers/DeviceProvider";
 import { useT } from "../../src/i18n";
 import { palette } from "../../src/theme";
 import { fitToScreen } from "../../src/utils/imageFit";
-import { cachedFitted, cachedName, fitToCache } from "../../src/utils/fitPush";
+import { rememberThumbFromFile } from "../../src/utils/localThumbs";
+import { cachedFitted, fittedName, fitToCache } from "../../src/utils/fitPush";
 import { getRotation, setRotation } from "../../src/store/imageRotation";
 import { isScreenAffected, updateScreenAfterDelete } from "../../src/utils/deletedPlayback";
 
@@ -56,6 +57,7 @@ export default function AlbumDetail() {
   const [deg, setDeg] = useState(0);
   const [stage, setStage] = useState({ w: 0, h: 0 });
   const [playing, setPlaying] = useState(false);
+  const [prepping, setPrepping] = useState(false);
   const [screenFix, setScreenFix] = useState<{ info: DeviceInfo; remaining: GalleryImage[] } | null>(null);
   const [fixing, setFixing] = useState(false);
 
@@ -111,6 +113,17 @@ export default function AlbumDetail() {
         files,
         (done, total, note) => setProgress({ done, total, note }),
       );
+      // The panel-sized file is already on the phone, so cut its grid thumbnail from it here;
+      // otherwise opening the album pulls every fresh photo straight back over the radio.
+      // Must run before the invalidation, or the grid renders from a half-filled cache.
+      for (const f of files) {
+        if (failed.includes(f.name)) continue;
+        await rememberThumbFromFile(
+          current?.sn ?? "",
+          api.imageUrl(`/gallerys/${dir}/${f.name}`),
+          f.uri,
+        );
+      }
       await queryClient.invalidateQueries({ queryKey: ["gallery", current?.sn, dir] });
       await queryClient.invalidateQueries({ queryKey: ["albums", current?.sn] });
       if (failed.length > 0) {
@@ -175,22 +188,25 @@ export default function AlbumDetail() {
     try {
       await refreshConnection();
       console.log(`[push] 唤醒/确认在线 ${Date.now() - t0}ms`);
-      // Push the original straight away. The old order (list the cache gallery, pull
-      // the full file down, re-fit it, push it back, only then /show) put three
-      // transfers ahead of the one request the user is waiting on, and on the ~2KB/s
-      // link of a distant frame it always ended in a timeout with nothing on screen.
-      // The panel may top-left crop it for a few seconds; the corrected copy follows
-      // in the background.
-      await api.show({ play_type: 0, image: source });
-      console.log(`[push] /show 原图返回 ${Date.now() - t0}ms`);
+      // A rotated photo has to be baked before /show: the frame draws files as they are,
+      // so pushing the original first lands it upright and only turns it sideways when
+      // the background refit arrives minutes later. Angle 0 has no such flip and keeps
+      // the instant push. The old order there (list the cache gallery, pull the full
+      // file down, re-fit it, push it back, only then /show) put three transfers ahead of
+      // the one request the user is waiting on, and on the ~2KB/s link of a distant frame
+      // it always ended in a timeout with nothing on screen. The panel may top-left crop
+      // it for a few seconds; the corrected copy follows in the background.
+      const image = angle ? await rotatedCopy(api, source, angle) : source;
+      await api.show({ play_type: 0, image });
+      console.log(`[push] /show ${angle ? "旋转副本" : "原图"}返回 ${Date.now() - t0}ms`);
       queryClient.invalidateQueries({ queryKey: ["deviceInfo", current?.sn] });
-      // Watch for the copy the refinement will end up showing; at angle 0 the cache
-      // name equals the original, and one watcher instead of two keeps `/deviceInfo`
-      // out of the way while the refinement is transferring.
-      void watchShownImage(api, queryClient, current?.sn ?? "", cachedName(source, angle));
+      // Watch for the copy that actually went up; at angle 0 the cache name equals the
+      // original, and one watcher instead of two keeps `/deviceInfo` out of the way while
+      // the refinement is transferring.
+      void watchShownImage(api, queryClient, current?.sn ?? "", fittedName(image));
       setViewing(null);
       setToast(t("已推送，相框正在刷新显示"));
-      void refinePlayback(api, current?.sn ?? "", source, angle);
+      if (!angle) void refinePlayback(api, current?.sn ?? "", source);
     } catch (e) {
       console.warn(`[push] 推送失败: ${(e as Error).message}`);
       setToast(t("推送失败：{msg}", { msg: (e as Error).message }));
@@ -199,11 +215,24 @@ export default function AlbumDetail() {
     }
   };
 
+  /** The panel-sized rotated copy, or the original when the link cannot deliver one. */
+  const rotatedCopy = async (frame: DeviceApi, source: string, angle: number) => {
+    setPrepping(true);
+    try {
+      return await fitToCache(frame, source, await cachedFitted(frame), angle);
+    } catch (e) {
+      console.warn(`[push] 旋转副本未就绪，先推原图: ${(e as Error).message}`);
+      return source;
+    } finally {
+      setPrepping(false);
+    }
+  };
+
   /** Produce the panel-sized copy after the picture is already up, then show it. */
-  const refinePlayback = async (frame: DeviceApi, sn: string, source: string, angle: number) => {
+  const refinePlayback = async (frame: DeviceApi, sn: string, source: string) => {
     try {
       const have = await cachedFitted(frame);
-      const image = await fitToCache(frame, source, have, angle);
+      const image = await fitToCache(frame, source, have);
       await frame.show({ play_type: 0, image });
       queryClient.invalidateQueries({ queryKey: ["deviceInfo", sn] });
     } catch (e) {
@@ -217,7 +246,12 @@ export default function AlbumDetail() {
       onPress={() => (selecting ? toggle(item) : openViewer(item))}
       activeOpacity={0.8}
     >
-      <DeviceImage url={api?.imageUrl(item.name) ?? ""} style={styles.thumb} />
+      <DeviceImage
+        url={api?.imageUrl(item.name) ?? ""}
+        style={styles.thumb}
+        variant="thumb"
+        scope={current?.sn ?? ""}
+      />
       {selecting && (
         <View style={styles.checkWrap}>
           <Checkbox status={selected.has(item.name) ? "checked" : "unchecked"} color={palette.primary} />
@@ -351,6 +385,9 @@ export default function AlbumDetail() {
               </View>
             ) : null}
           </View>
+          {prepping ? (
+            <Text style={styles.prepHint}>{t("正在生成旋转副本，请稍候（需先从相框下载）")}</Text>
+          ) : null}
           <View style={styles.viewerFooter}>
             <Pressable
               style={styles.rotateBtn}
@@ -456,6 +493,13 @@ const styles = StyleSheet.create({
   },
   viewerStage: { flex: 1, alignItems: "center", justifyContent: "center" },
   viewerImage: { flex: 1 },
+  prepHint: {
+    textAlign: "center",
+    color: "#FFFFFFAA",
+    fontSize: 13,
+    paddingHorizontal: 24,
+    marginBottom: 4,
+  },
   viewerFooter: { flexDirection: "row", alignItems: "center", gap: 12, padding: 20, paddingBottom: 36 },
   rotateBtn: {
     width: 56,

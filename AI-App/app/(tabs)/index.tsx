@@ -340,6 +340,8 @@ export default function Home() {
                 <DeviceImage
                   url={a.cover ? api.imageUrl(a.cover.name) : ""}
                   style={styles.albumCover}
+                  variant="thumb"
+                  scope={current.sn}
                 />
                 <Text style={styles.albumName} numberOfLines={1}>
                   {resolveAlbumName(names.data, current.sn, a.dir)}

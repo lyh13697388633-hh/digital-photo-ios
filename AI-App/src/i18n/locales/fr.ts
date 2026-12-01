@@ -187,6 +187,7 @@ export const fr: Record<MessageKey, string> = {
   "上传失败：{msg}": "Échec de l'envoi : {msg}",
   "已推送，相框正在刷新显示": "Envoyé, le cadre actualise l'affichage",
   "推送失败：{msg}": "Échec de l'envoi vers le cadre : {msg}",
+  "正在生成旋转副本，请稍候（需先从相框下载）": "Création de la copie pivotée, patientez (elle est d'abord téléchargée depuis le cadre)",
   "屏幕仍显示已删除的照片": "L'écran affiche encore une photo supprimée",
   "相框不会自动清除屏幕画面，可立即改为显示其他照片。": "Le cadre n'efface pas l'écran tout seul. Vous pouvez afficher une autre photo maintenant.",
   "相框不会自动清除屏幕画面，相册已空，可立即刷白。": "Le cadre n'efface pas l'écran tout seul. L'album est vide, vous pouvez blanchir l'écran maintenant.",
