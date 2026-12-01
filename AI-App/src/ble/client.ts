@@ -112,6 +112,16 @@ function toAdapterStatus(state: State): BleAdapterStatus {
  */
 const UUID_PATTERN = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
 
+/**
+ * iOS only accepts the CoreBluetooth UUID it handed this phone for the peripheral; the
+ * firmware MAC that Android uses (and that HTTP `deviceInfo` reports) can never connect
+ * there. Legacy records carry only that MAC, so a wake built on it throws immediately.
+ */
+export function isConnectableBleId(id: string): boolean {
+  if (Platform.OS !== "ios") return true;
+  return UUID_PATTERN.test(id.toUpperCase());
+}
+
 function normalizeId(id: string): string {
   const upper = id.toUpperCase();
   if (UUID_PATTERN.test(upper)) return upper;
@@ -230,7 +240,7 @@ export class FrameConnection {
 class FrameBleClient {
   private manager = new BleManager();
   private scanning = false;
-  private wakeTask: Promise<WakeOutcome> | null = null;
+  private wakeTask: { id: string; task: Promise<WakeOutcome> } | null = null;
 
   async status(): Promise<BleAdapterStatus> {
     try {
@@ -389,7 +399,7 @@ class FrameBleClient {
   /**
    * Wake a sleeping frame and return the greet it reports. The greet carries the
    * frame's current IP, so this is also how a DHCP change is recovered.
-   * Concurrent callers share one connection attempt.
+   * Concurrent callers share one attempt per peripheral, never across two frames.
    */
   wakeAndReadInfo(
     mac: string,
@@ -397,12 +407,16 @@ class FrameBleClient {
     token?: CancelToken,
     onPhase?: (phase: WakePhase) => void,
   ): Promise<WakeOutcome> {
-    if (!this.wakeTask) {
-      this.wakeTask = this.doWakeAndRead(mac, onAttempt, token, onPhase).finally(() => {
-        this.wakeTask = null;
+    const id = normalizeId(mac);
+    // Sharing one attempt across peripherals would make the frame just selected wait behind
+    // the wake loop of the frame the user left.
+    if (!this.wakeTask || this.wakeTask.id !== id) {
+      const task = this.doWakeAndRead(id, onAttempt, token, onPhase).finally(() => {
+        if (this.wakeTask?.task === task) this.wakeTask = null;
       });
+      this.wakeTask = { id, task };
     }
-    return this.wakeTask;
+    return this.wakeTask.task;
   }
 
   private async doWakeAndRead(

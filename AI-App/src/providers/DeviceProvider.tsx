@@ -10,10 +10,10 @@
 import axios from "axios";
 import { AppState } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { bleClient } from "../ble/client";
+import { bleClient, isConnectableBleId } from "../ble/client";
 import type { CancelToken, WakePhase } from "../ble/client";
 import type { GreetPayload } from "../ble/constants";
-import { DeviceApi } from "../device/api";
+import { DeviceApi, pickIp } from "../device/api";
 import type { DeviceInfo } from "../device/types";
 import { t } from "../i18n";
 import {
@@ -53,6 +53,9 @@ const PROBE_TIMEOUT = 5000;
  * of giving up after a fixed wait.
  */
 const RECOVERY_BUDGET = 95000;
+/** A frame that cannot be woken is only worth a short wait: unless it is merely mid-blip,
+ * nothing will bring it back, and the UI should say so instead of pretending to wake it. */
+const BLELESS_RETRY_WINDOW = 15000;
 const WAKE_POLL_INTERVAL = 1500;
 /** A frame confirmed online this recently does not need another probe round trip. */
 const ONLINE_GRACE = 20000;
@@ -73,7 +76,9 @@ function probe(ip: string): Promise<boolean> {
   return axios
     .get(`http://${ip}/whistle`, { timeout: PROBE_TIMEOUT })
     .then(() => true)
-    .catch(() => false);
+    // Any HTTP answer proves the frame is up; a 502 only means its serial server is busy
+    // serving an image. Waking over BLE reboots it (F001) and kills that transfer.
+    .catch((e) => !!e?.response);
 }
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -103,8 +108,9 @@ interface DeviceContextValue {
   remove: (sn: string) => Promise<void>;
   refreshConnection: (options?: { httpOnly?: boolean }) => Promise<void>;
   cancelWake: () => void;
-  notifyDeviceOnline: () => void;
-  notifyDeviceOffline: () => void;
+  /** Passing `sn` lets a stale poll for another frame be ignored instead of acted on. */
+  notifyDeviceOnline: (sn?: string) => void;
+  notifyDeviceOffline: (sn?: string) => void;
 }
 
 const DeviceContext = createContext<DeviceContextValue | null>(null);
@@ -156,6 +162,9 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setCurrent = useCallback(async (sn: string) => {
+    // Written before the await so a recovery loop still running for the previous frame
+    // cannot describe this one while the state settles.
+    activeSnRef.current = sn;
     await setCurrentSn(sn);
     setCurrentSnState(sn);
   }, []);
@@ -206,6 +215,9 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ["albums", record.sn] });
       queryClient.invalidateQueries({ queryKey: ["gallery", record.sn] });
       queryClient.invalidateQueries({ queryKey: ["playlist", record.sn] });
+      // A recovery loop that outlived its device may still reach its frame; refreshing that
+      // record is useful, flipping this screen to online is not.
+      if (record.sn !== activeSnRef.current) return;
       applyConnection("online", `deviceInfo @ ${ip}`);
       setConnectionIssue(null);
       setLastSyncAt(Date.now());
@@ -228,15 +240,24 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
         console.warn(`[conn] ${ip} 上回答的是另一台相框 ${info.sn}，不采用`);
         return false;
       }
-      await markOnline(record, info.sta_ip || ip, info);
+      await markOnline(record, pickIp(info.sta_ip, ip), info);
       return true;
     },
     [markOnline],
   );
 
-  const refreshTask = useRef<Promise<void> | null>(null);
+  const refreshRef = useRef<{
+    sn: string;
+    task: Promise<void>;
+    token: CancelToken;
+  } | null>(null);
   const lastSyncRef = useRef<number | null>(null);
-  const wakeTokenRef = useRef<CancelToken | null>(null);
+  /**
+   * The device the connection state describes. Every verdict (online, offline, the
+   * recently-online shortcuts) is only meaningful for this sn, so a switch invalidates it.
+   */
+  const activeSnRef = useRef<string | null>(null);
+  const switchSnRef = useRef<string | null>(null);
   const refreshStartedRef = useRef<number>(0);
   const offlineFailsRef = useRef(0);
   const reconnectingSinceRef = useRef<number | null>(null);
@@ -251,9 +272,16 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
    */
   const refreshConnection = useCallback((options?: { httpOnly?: boolean }): Promise<void> => {
     const httpOnly = options?.httpOnly ?? false;
-    if (refreshTask.current) return refreshTask.current;
     const record = currentRef.current;
     if (!record?.ip) return Promise.resolve();
+    const running = refreshRef.current;
+    if (running) {
+      if (running.sn === record.sn) return running.task;
+      // Left over from the previous frame: stop it from describing this screen, then recover
+      // the device the user actually switched to.
+      running.token.cancelled = true;
+      refreshRef.current = null;
+    }
     if (
       connRef.current === "online" &&
       Date.now() - (lastSyncRef.current ?? 0) < ONLINE_GRACE
@@ -263,7 +291,6 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
 
     refreshStartedRef.current = Date.now();
     const token: CancelToken = { cancelled: false };
-    wakeTokenRef.current = token;
     const task = (async () => {
       setConnectionIssue(null);
       applyConnection("probing", `探测 ${record.ip}`);
@@ -309,7 +336,19 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
       }
 
       const wakeId = record.bleId || record.btMac;
-      applyConnection("waking", `${record.ip} 不通，走蓝牙唤醒 ${wakeId ?? "（无蓝牙地址）"}`);
+      const canWake = !!wakeId && isConnectableBleId(wakeId);
+      if (!canWake) {
+        // An id this phone cannot connect to (a firmware MAC left by an Android-era record, or
+        // none at all) would fail every attempt in ~70ms until the budget ran out.
+        setConnectionIssue("no-bt-mac");
+        console.warn(
+          wakeId
+            ? `[conn] 记录的蓝牙地址 ${wakeId} 本机不可用，跳过唤醒（需重新搜索配对）`
+            : "[conn] 本地没有该设备的蓝牙地址，跳过唤醒（需重新搜索配对）",
+        );
+      } else {
+        applyConnection("waking", `${record.ip} 不通，走蓝牙唤醒 ${wakeId}`);
+      }
 
       // BLE wake and HTTP polling run in parallel: the wake reboots the frame,
       // and polling the stored IP recovers it as soon as Wi-Fi is back even if
@@ -319,7 +358,7 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
       let wakeFailure: string | null = null;
       let wakeError: string | null = null;
 
-      if (wakeId) {
+      if (canWake) {
         void bleClient
           .wakeAndReadInfo(
             wakeId,
@@ -350,11 +389,10 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
             console.warn(`[conn] 蓝牙唤醒失败: ${wakeError}`);
           })
           .finally(() => setWakeAttempt(0));
-      } else {
-        setConnectionIssue("no-bt-mac");
       }
 
-      const deadline = Date.now() + RECOVERY_BUDGET;
+      const recoveryWindow = canWake ? RECOVERY_BUDGET : BLELESS_RETRY_WINDOW;
+      const deadline = Date.now() + recoveryWindow;
       while (Date.now() < deadline && !token.cancelled) {
         if ((await probe(targetIp)) && (await connectViaIp(record, targetIp))) {
           // Online: stop the BLE loop before it can wake (reboot) the frame again.
@@ -385,22 +423,26 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setConnectionIssue((prev) => prev ?? "not-online");
-      applyConnection("offline", `${RECOVERY_BUDGET / 1000}s 内 ${targetIp} 没有响应`);
+      applyConnection("offline", `${recoveryWindow / 1000}s 内 ${targetIp} 没有响应`);
     })().finally(() => {
-      if (refreshTask.current === task) refreshTask.current = null;
+      if (refreshRef.current?.task === task) refreshRef.current = null;
     });
-    refreshTask.current = task;
+    refreshRef.current = { sn: record.sn, task, token };
     return task;
   }, [connectViaIp, upsert, applyConnection]);
 
   const cancelWake = useCallback(() => {
-    if (wakeTokenRef.current) wakeTokenRef.current.cancelled = true;
+    const running = refreshRef.current;
+    if (running) running.token.cancelled = true;
+    refreshRef.current = null;
     setWakeAttempt(0);
     setConnectionIssue(null);
     applyConnection("offline", "用户取消唤醒");
   }, [applyConnection]);
 
-  const notifyDeviceOnline = useCallback(() => {
+  const notifyDeviceOnline = useCallback((sn?: string) => {
+    // A poll for the frame the user switched away from must not vouch for this one.
+    if (sn && sn !== activeSnRef.current) return;
     applyConnection("online", "deviceInfo 轮询成功");
     setConnectionIssue(null);
     setLastSyncAt(Date.now());
@@ -409,8 +451,17 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
     reconnectingSinceRef.current = null;
   }, [applyConnection]);
 
-  const notifyDeviceOffline = useCallback(() => {
-    if (connRef.current === "probing" || connRef.current === "waking") return;
+  const notifyDeviceOffline = useCallback((sn?: string) => {
+    if (sn && sn !== activeSnRef.current) return;
+    // Probing/waking/unknown mean a recovery cycle owns the verdict; and right after a switch
+    // the only failures in flight belong to the frame the user just left.
+    if (
+      connRef.current === "probing" ||
+      connRef.current === "waking" ||
+      connRef.current === "unknown"
+    ) {
+      return;
+    }
     offlineFailsRef.current += 1;
     if (
       connRef.current !== "offline" &&
@@ -426,7 +477,7 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
     if (connRef.current === "online") {
       reconnectingSinceRef.current = now;
       applyConnection("reconnecting", "连续失败，进入 60s 缓冲期");
-      if (appActiveRef.current && !refreshTask.current) {
+      if (appActiveRef.current) {
         void refreshConnection({ httpOnly: true });
       }
       return;
@@ -445,10 +496,39 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
     applyConnection("offline", "deviceInfo 请求失败");
     // Foreground just lost the frame: try a light HTTP-only recovery once, no
     // BLE reboot. The 15s offline polling keeps retrying afterwards.
-    if (!wasOffline && appActiveRef.current && !refreshTask.current) {
+    if (!wasOffline && appActiveRef.current) {
       void refreshConnection({ httpOnly: true });
     }
   }, [applyConnection, refreshConnection]);
+
+  /**
+   * Switching frames used to inherit the previous device's verdict: the recovery task still
+   * running answered for the frame the user left, `lastSyncRef` made the new one look "online
+   * this recently" so it was never probed, and the failure counters were already warm. Discard
+   * that state and recover the frame actually selected.
+   */
+  useEffect(() => {
+    activeSnRef.current = current?.sn ?? null;
+    const sn = current?.sn ?? null;
+    if (switchSnRef.current === sn) return;
+    switchSnRef.current = sn;
+    if (!sn) return;
+    const running = refreshRef.current;
+    if (running) running.token.cancelled = true;
+    refreshRef.current = null;
+    lastSyncRef.current = null;
+    offlineFailsRef.current = 0;
+    reconnectingSinceRef.current = null;
+    setLastSyncAt(null);
+    setWakeAttempt(0);
+    setConnectionIssue(null);
+    const record = currentRef.current;
+    if (!record?.ip) {
+      applyConnection("needs-pairing", "本地没有该设备的 IP");
+      return;
+    }
+    void refreshConnection();
+  }, [current?.sn, refreshConnection, applyConnection]);
 
   useEffect(() => {
     if (!ready || connection !== "unknown") return;
@@ -473,8 +553,8 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
         (state === "waking" || state === "probing") &&
         Date.now() - refreshStartedRef.current > RECOVERY_BUDGET + 10000;
       if (stuck) {
-        if (wakeTokenRef.current) wakeTokenRef.current.cancelled = true;
-        refreshTask.current = null;
+        if (refreshRef.current) refreshRef.current.token.cancelled = true;
+        refreshRef.current = null;
         void refreshConnection();
         return;
       }
