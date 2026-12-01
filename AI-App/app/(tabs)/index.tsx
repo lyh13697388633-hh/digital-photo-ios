@@ -138,7 +138,9 @@ export default function Home() {
 
   const switchFrameWifi = () => {
     router.push(
-      current.btMac ? { pathname: "/scan", params: { sn: current.sn } } : "/scan",
+      current.bleId || current.btMac
+        ? { pathname: "/scan", params: { sn: current.sn } }
+        : "/scan",
     );
   };
 

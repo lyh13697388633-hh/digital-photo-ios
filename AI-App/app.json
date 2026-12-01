@@ -16,7 +16,8 @@
         "NSPhotoLibraryUsageDescription": "用于选择照片上传到电子相框",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
-        }
+        },
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {

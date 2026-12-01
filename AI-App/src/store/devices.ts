@@ -11,6 +11,12 @@ export interface DeviceRecord {
   token?: string;
   /** BLE MAC used to wake the frame when its HTTP channel is idle-closed */
   btMac?: string;
+  /**
+   * Identifier ble-plx actually accepts for this phone: the MAC on Android, but a
+   * CoreBluetooth UUID on iOS. Firmware reports its own MAC over HTTP, which would
+   * otherwise overwrite btMac and leave iOS unable to reconnect.
+   */
+  bleId?: string;
   /** Last SSID the frame reported, kept for the home "different Wi-Fi" hint while offline */
   lastSsid?: string;
   /** firmware never reads beep_on back, so the switch state lives locally */

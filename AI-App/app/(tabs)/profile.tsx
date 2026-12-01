@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
+import axios from "axios";
 import { Button, Dialog, HelperText, Portal, Text } from "react-native-paper";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -50,6 +51,25 @@ function Row({
   );
 }
 
+/**
+ * /restore wipes the card and then drops Wi-Fi and Bluetooth, so its reply usually
+ * dies with the link and a timeout says nothing about the outcome. Ask the network
+ * instead: a frame that reset leaves the LAN, one that refused keeps answering.
+ */
+async function frameLeftTheLan(ip: string): Promise<boolean> {
+  if (!ip) return false;
+  let misses = 0;
+  for (let i = 0; i < 8 && misses < 3; i++) {
+    const alive = await axios
+      .get(`http://${ip}/deviceInfo`, { timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    misses = alive ? 0 : misses + 1;
+    if (misses < 3) await new Promise((r) => setTimeout(r, 3000));
+  }
+  return misses >= 3;
+}
+
 export default function Profile() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -79,18 +99,27 @@ export default function Profile() {
     if (!api || !current) return;
     setResetting(true);
     setResetError(null);
+    const { sn, ip } = current;
+    let replyFailure: string | null = null;
     try {
-      const sn = current.sn;
       await api.restore();
+    } catch (e) {
+      replyFailure = (e as Error).message;
+      console.warn(`[reset] /restore 未正常返回: ${replyFailure}`);
+    }
+    if (await frameLeftTheLan(ip)) {
       await remove(sn).catch(() => undefined);
       queryClient.clear();
       setResetOpen(false);
       setResetDone(true);
-    } catch (e) {
-      setResetError(t("恢复出厂设置失败：{msg}", { msg: (e as Error).message }));
-    } finally {
-      setResetting(false);
+    } else {
+      setResetError(
+        replyFailure
+          ? t("恢复出厂设置失败：{msg}", { msg: replyFailure })
+          : "相框仍在线，恢复出厂设置没有生效",
+      );
     }
+    setResetting(false);
   };
 
   return (

@@ -2,16 +2,17 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import { Text } from "react-native-paper";
 import { Ionicons } from "@expo/vector-icons";
 import { useT } from "../i18n";
+import { ImeTextInput } from "./ImeTextInput";
 import { palette } from "../theme";
 
 export interface WifiNetwork {
@@ -22,6 +23,8 @@ export interface WifiNetwork {
   phone?: boolean;
   /** True for the network the frame reports it is already connected to. */
   current?: boolean;
+  /** True for a network a bound frame joined before, read back from local records. */
+  known?: boolean;
 }
 
 const CARD_BG = "#FDF9F3";
@@ -144,7 +147,7 @@ export function WifiConfigDialog({
           {manual ? (
             <View style={styles.field}>
               <Ionicons name="wifi-outline" size={18} color={palette.textSecondary} />
-              <TextInput
+              <ImeTextInput
                 value={ssid}
                 onChangeText={setSsid}
                 placeholder={t("输入 Wi-Fi 名称")}
@@ -198,10 +201,14 @@ export function WifiConfigDialog({
                       <Text style={styles.netName} numberOfLines={1}>
                         {n.s}
                       </Text>
-                      {n.current || n.phone ? (
+                      {n.current || n.phone || n.known ? (
                         <View style={styles.phonePill}>
                           <Text style={styles.phonePillText}>
-                            {n.current ? t("设备当前") : t("手机在用")}
+                            {n.current
+                              ? t("设备当前")
+                              : n.phone
+                                ? t("手机在用")
+                                : "相框用过"}
                           </Text>
                         </View>
                       ) : null}
@@ -222,7 +229,11 @@ export function WifiConfigDialog({
                     }}
                   >
                     <Text style={styles.netEmpty}>
-                      {scanning ? t("扫描中…") : t("未发现网络，开启手机定位可重扫，或点此手动输入")}
+                      {scanning
+                        ? t("扫描中…")
+                        : Platform.OS === "android"
+                          ? t("未发现网络，开启手机定位可重扫，或点此手动输入")
+                          : t("相框没有返回扫描结果，可以直接手动输入 Wi-Fi 名称")}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -242,10 +253,25 @@ export function WifiConfigDialog({
             </View>
           ) : null}
 
+          {/* On iOS the frame is the only list source, so a scan dispatched while it
+              was still rebooting needs a way to be asked again. */}
+          {!manual &&
+          !scanning &&
+          Platform.OS !== "android" &&
+          !networks.some((n) => !n.known) ? (
+            <View style={styles.locRow}>
+              <Ionicons name="refresh-outline" size={15} color={palette.textSecondary} />
+              <Text style={styles.locHint}>相框刚被唤醒时可能还在启动，稍后可</Text>
+              <TouchableOpacity onPress={onScan} hitSlop={6}>
+                <Text style={styles.locRescan}>{t("重新扫描")}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           <Text style={[styles.label, styles.labelGap]}>{t("Wi-Fi 密码")}</Text>
           <View style={styles.field}>
             <Ionicons name="lock-closed-outline" size={18} color={palette.textSecondary} />
-            <TextInput
+            <ImeTextInput
               value={pwd}
               onChangeText={setPwd}
               secureTextEntry={!showPwd}

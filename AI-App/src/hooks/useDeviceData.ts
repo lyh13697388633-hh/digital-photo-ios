@@ -14,6 +14,11 @@ export function useDeviceInfo() {
     queryFn: async () => {
       try {
         const info = await api!.deviceInfo();
+        // upsert keys off info.sn, so a foreign frame answering this address would
+        // silently create a second device record and move this one's images onto it.
+        if (current?.sn && info.sn && info.sn !== current.sn) {
+          throw new Error(`该地址回答的是另一台相框（${info.sn}）`);
+        }
         await upsert({
           sn: info.sn,
           name: info.name,

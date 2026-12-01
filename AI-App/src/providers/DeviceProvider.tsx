@@ -221,6 +221,13 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
     async (record: DeviceRecord, ip: string): Promise<boolean> => {
       const info = await new DeviceApi(ip, record.token).deviceInfo().catch(() => null);
       if (!info) return false;
+      // DHCP hands this LAN's frames each other's old addresses, so an answer here
+      // may come from a different frame. Adopting it would rebind the record, and
+      // every image URL built from it, to that other device.
+      if (info.sn && info.sn !== record.sn) {
+        console.warn(`[conn] ${ip} 上回答的是另一台相框 ${info.sn}，不采用`);
+        return false;
+      }
       await markOnline(record, info.sta_ip || ip, info);
       return true;
     },
@@ -301,7 +308,8 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      applyConnection("waking", `${record.ip} 不通，走蓝牙唤醒 ${record.btMac ?? "（无 MAC）"}`);
+      const wakeId = record.bleId || record.btMac;
+      applyConnection("waking", `${record.ip} 不通，走蓝牙唤醒 ${wakeId ?? "（无蓝牙地址）"}`);
 
       // BLE wake and HTTP polling run in parallel: the wake reboots the frame,
       // and polling the stored IP recovers it as soon as Wi-Fi is back even if
@@ -311,10 +319,10 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
       let wakeFailure: string | null = null;
       let wakeError: string | null = null;
 
-      if (record.btMac) {
+      if (wakeId) {
         void bleClient
           .wakeAndReadInfo(
-            record.btMac,
+            wakeId,
             (attempt) => setWakeAttempt(attempt),
             token,
             (phase) => setWakePhase(phase),

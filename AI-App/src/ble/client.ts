@@ -106,9 +106,15 @@ function toAdapterStatus(state: State): BleAdapterStatus {
   }
 }
 
-/** Stored records carry the firmware's colon-less MAC; ble-plx needs colons. */
+/**
+ * Stored records carry the firmware's colon-less MAC; ble-plx needs colons.
+ * iOS hands out CoreBluetooth UUIDs instead, and chunking those corrupts the id.
+ */
+const UUID_PATTERN = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
+
 function normalizeId(id: string): string {
   const upper = id.toUpperCase();
+  if (UUID_PATTERN.test(upper)) return upper;
   return upper.includes(":") ? upper : (upper.match(/.{2}/g) ?? []).join(":");
 }
 

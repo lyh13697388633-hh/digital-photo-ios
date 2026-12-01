@@ -346,6 +346,16 @@ export default function Scan() {
     return lastGreet.current;
   };
 
+  /** The first greet after the wake write is proof the rebooted frame answers again. */
+  const waitForGreet = async (timeoutMs: number): Promise<GreetPayload | null> => {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      if (wifiAbort.current || lastGreet.current) return lastGreet.current;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    return lastGreet.current;
+  };
+
   /**
    * The firmware re-broadcasts greet about every 5s, so poll whatever the
    * notification sink has seen rather than betting on one frame landing inside a
@@ -438,7 +448,10 @@ export default function Scan() {
   /** Wakes a bound frame via its stored MAC and opens the Wi-Fi dialog without scanning. */
   const connectDirect = async () => {
     const record = directRecord;
-    if (!record?.btMac) {
+    // btMac alone is the firmware MAC on iOS once deviceInfo polled, so the stored
+    // peripheral id is what ble-plx can actually connect to.
+    const targetId = record?.bleId || record?.btMac;
+    if (!record || !targetId) {
       console.log("[pair] 直连模式缺少蓝牙地址，退回扫描流程");
       setStatus(t("这台设备没有记录蓝牙地址，请重新搜索配对"));
       setPhase("scan");
@@ -450,7 +463,7 @@ export default function Scan() {
     setFrameName(record.name);
     setPhase("connecting");
     pairT0.current = Date.now();
-    console.log(`[pair] ${el()} 直连设备 ${record.btMac} name="${record.name}"`);
+    console.log(`[pair] ${el()} 直连设备 ${targetId} name="${record.name}"`);
     connRef.current?.disconnect();
     connRef.current = null;
     wifiAbort.current = false;
@@ -459,7 +472,7 @@ export default function Scan() {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         setStatus(attempt > 1 ? t("重新连接设备…") : t("连接设备（蓝牙）…"));
-        const conn = await bleClient.connect(record.btMac);
+        const conn = await bleClient.connect(targetId);
         connRef.current = conn;
         console.log(`[pair] ${el()} 通道就绪（直连第 ${attempt} 次）`);
         conn.monitor(handleNotify);
@@ -498,10 +511,19 @@ export default function Scan() {
     if (wifiTimer.current) clearTimeout(wifiTimer.current);
     wifiTimer.current = null;
 
+    // On iOS neither the phone nor the frame can list networks, and a mistyped name is
+    // what just cost this device a `wifi_no_ap` pairing failure, so offer the SSIDs the
+    // bound frames actually joined before. That is history, not a scan result.
+    const remembered = [
+      ...new Set(devices.map((d) => d.lastSsid).filter((s): s is string => Boolean(s))),
+    ].map((s) => ({ s, r: null as number | null, known: true }));
+    if (remembered.length > 0) mergeNetworks(remembered);
+
     // The phone's list is the primary source; load it while the frame's greet
     // arrives instead of waiting for the frame before showing anything.
     const phoneTask = (async () => {
       const found: WifiNetwork[] = [];
+      const count = () => new Set(found.map((n) => n.s).filter(Boolean)).size;
       const phone = await readPhoneWifi().catch(() => null);
       if (gen !== wifiScanGen.current) return 0;
       if (phone) {
@@ -509,33 +531,47 @@ export default function Scan() {
         mergeNetworks([phone]);
       }
       // System scan needs the location toggle on; without it Android redacts SSIDs.
-      if (locationEnabled()) {
-        if (Platform.OS === "android" && (Platform.Version as number) >= 33) {
-          await PermissionsAndroid.request(
-            "android.permission.NEARBY_WIFI_DEVICES" as never,
-          ).catch(() => undefined);
-        }
-        const list = await scanSystemNetworks().catch(() => []);
-        if (gen !== wifiScanGen.current) return 0;
-        if (list.length > 0) {
-          const mapped = list.map((n) => ({
-            s: n.ssid,
-            r: n.rssi,
-            phone: n.connected,
-          }));
-          found.push(...mapped);
-          mergeNetworks(mapped);
-        }
-      } else {
+      // iOS exposes no Wi-Fi API whatsoever, so "enable location" there is false
+      // guidance and its list can only ever come from the frame's own scanWifi.
+      if (Platform.OS !== "android") return count();
+      if (!locationEnabled()) {
         setLocationOff(true);
+        return count();
       }
-      return new Set(found.map((n) => n.s).filter(Boolean)).size;
+      if ((Platform.Version as number) >= 33) {
+        await PermissionsAndroid.request(
+          "android.permission.NEARBY_WIFI_DEVICES" as never,
+        ).catch(() => undefined);
+      }
+      const list = await scanSystemNetworks().catch(() => []);
+      if (gen !== wifiScanGen.current) return 0;
+      if (list.length > 0) {
+        const mapped = list.map((n) => ({
+          s: n.ssid,
+          r: n.rssi,
+          phone: n.connected,
+        }));
+        found.push(...mapped);
+        mergeNetworks(mapped);
+      }
+      return count();
     })();
 
     // The frame broadcasts greet about every 5s; wait a full cycle for one that
     // reports network state before deciding whether it has to scan.
-    const greet = await waitForFrameNetwork(6500);
+    let greet = await waitForFrameNetwork(6500);
     if (gen !== wifiScanGen.current || wifiAbort.current) return;
+    if (!greet) {
+      // Pairing wakes the frame through F001, which reboots it, so this dialog opens
+      // while its app layer is still starting. Measured on 1.11.7: scanWifi 8s after
+      // `System booted` got no answer and greet itself had not arrived, while a
+      // connWiFi 26s in was answered normally. Let the reboot finish before spending a
+      // scan the frame is going to ignore.
+      console.log(`[pair] ${el()} 相框还在启动，等它先回报 greet 再扫描`);
+      greet = await waitForGreet(20000);
+      if (gen !== wifiScanGen.current || wifiAbort.current) return;
+      if (greet) greet = await waitForFrameNetwork(2500);
+    }
     const g = greet?.data;
     if (g?.ssid) {
       mergeNetworks([{ s: g.ssid, r: g.rssi ?? null, current: true }]);
@@ -545,14 +581,28 @@ export default function Scan() {
 
     const online = Boolean(g?.sip && g.sip !== "0.0.0.0");
     const frameHasNoNetwork = Boolean(g && !online && !g.ssid && !g.connecting);
-    // scanWifi tears down the link while STA is up and the firmware ignores it;
-    // only use it when the phone has no list and the frame clearly has no network.
-    const askFrame = Boolean(conn && frameHasNoNetwork && phoneCount === 0);
+    // scanWifi tears down the link while STA is up, so Android only uses it when the
+    // frame clearly has no network. iOS has no phone-side list at all, and this
+    // branch is reached only from the user's own rescan tap, so it is the accepted
+    // cost of getting any list there.
+    const askFrame = Boolean(
+      conn && phoneCount === 0 && (frameHasNoNetwork || Platform.OS !== "android"),
+    );
     console.log(
       `[pair] ${el()} 刷新网络列表 · greet ${g ? `sta=${g.sta} sip=${g.sip} ssid="${g.ssid ?? ""}"` : "未到"} · 手机网络 ${phoneCount} 个 → ${askFrame ? "下发 scanWifi 让相框扫描" : "用手机列表/相框已有网络，跳过 scanWifi"}`,
     );
 
     if (askFrame) {
+      // Writing into a link the frame already closed throws in the background and the
+      // user just watches the spinner run down.
+      if (!(await conn?.device.isConnected().catch(() => false))) {
+        console.log(`[pair] ${el()} BLE 链路已断开，跳过 scanWifi`);
+        setWifiScanning(false);
+        return;
+      }
+      // Measured on iOS 1.11.16 firmware: with sta=2 the frame answers scanWifi with
+      // nothing at all and never drops STA, so a longer wait only delays the dialog.
+      const waitMs = 8000;
       scanWait.current = true;
       wifiTimer.current = setTimeout(() => {
         if (gen !== wifiScanGen.current) return;
@@ -574,14 +624,14 @@ export default function Scan() {
         scanTimeoutError.current = true;
         const hard = scanFailures.current >= 3;
         console.warn(
-          `[pair] ${el()} scanWifi 8 秒无应答（第 ${scanFailures.current} 次）${hard ? "，提示检查相框 Wi-Fi 模块" : ""}`,
+          `[pair] ${el()} scanWifi ${Math.round(waitMs / 1000)} 秒无应答（第 ${scanFailures.current} 次）${hard ? "，提示检查相框 Wi-Fi 模块" : ""}`,
         );
         setWifiError(
           hard
             ? t("相框没有回报它扫到的网络。蓝牙通信正常，问题更可能出在这台相框的 Wi-Fi 模块，可换一台或搬到路由器旁再试")
             : t("相框没有返回扫描结果，可以直接手动输入 Wi-Fi 名称"),
         );
-      }, 8000);
+      }, waitMs);
       conn?.send({ cmd: "scanWifi" }).catch(() => undefined);
     } else {
       setWifiScanning(false);
@@ -600,6 +650,9 @@ export default function Scan() {
     console.log(
       `[pair] ${el()} /deviceInfo 成功 sn=${info.sn} ip=${info.sta_ip} ver=${info.version} batt=${info.battery}`,
     );
+    if (direct && directRecord?.sn && info.sn !== directRecord.sn) {
+      throw new Error(`该地址上的相框不是这台（${info.sn}），请重新搜索配对`);
+    }
     if (direct) {
       await upsert({
         sn: info.sn,
@@ -607,7 +660,8 @@ export default function Scan() {
         ip: sip,
         version: info.version,
         battery: info.battery,
-        btMac: conn.id,
+        btMac: info.bt_mac || undefined,
+        bleId: conn.id,
         lastSsid: info.sta_ssid || directRecord?.lastSsid,
         lastSeen: Date.now(),
       });
@@ -620,7 +674,8 @@ export default function Scan() {
       ip: sip,
       version: info.version,
       battery: info.battery,
-      btMac: conn.id,
+      btMac: info.bt_mac || undefined,
+      bleId: conn.id,
       lastSeen: Date.now(),
     });
     await setCurrent(info.sn);
@@ -652,6 +707,23 @@ export default function Scan() {
     }
   };
 
+  /**
+   * The frame tears down GATT once its STA link settles, so the stored connection
+   * can be dead by the time the user submits the password. Re-open it instead of
+   * writing into a closed link.
+   */
+  const ensureLiveLink = async (): Promise<FrameConnection> => {
+    const conn = connRef.current;
+    if (!conn) throw new Error("蓝牙连接已断开，请重新搜索配对");
+    if (await conn.device.isConnected().catch(() => false)) return conn;
+    console.log(`[pair] ${el()} BLE 链路已断开，重连 ${conn.id}`);
+    setStatus(t("重新连接设备…"));
+    const next = await bleClient.connect(conn.id);
+    connRef.current = next;
+    next.monitor(handleNotify);
+    return next;
+  };
+
   const confirmWifi = async (ssid: string, pwd: string) => {
     const conn = connRef.current;
     if (!conn) return;
@@ -667,7 +739,8 @@ export default function Scan() {
     wifiAbort.current = false;
     console.log(`[pair] ${el()} 用户确认配网 ssid="${ssid}" 密码 ${pwd.length} 位（内容不记录）`);
     try {
-      await conn.send({ cmd: "connWiFi", ssid, pwd });
+      const link = await ensureLiveLink();
+      await link.send({ cmd: "connWiFi", ssid, pwd });
       // Only a greet seen after the command counts, otherwise a pre-join address
       // would be mistaken for the network we just asked for.
       lastGreet.current = null;
@@ -680,12 +753,12 @@ export default function Scan() {
         console.log(`[pair] ${el()} 首轮没拿到 IP，补发 connWiFiAuto（再等 15 秒）`);
         setWifiProgress(t("改用自动连接重试…"));
         cmdReply.current = null;
-        await conn.send({ cmd: "connWiFiAuto" }).catch(() => undefined);
+        await link.send({ cmd: "connWiFiAuto" }).catch(() => undefined);
         greet = await waitUntilOnline(15000, ssid);
       }
       if (wifiAbort.current) return;
       if (!greet) throw new Error(provisioningFailure(lastGreet.current, cmdReply.current, ssid));
-      await finishPairing(conn, greet.data.sip, greet.data.board);
+      await finishPairing(link, greet.data.sip, greet.data.board);
     } catch (e) {
       if (wifiAbort.current) return;
       console.warn(`[pair] ${el()} 配网失败: ${(e as Error).message}`);
