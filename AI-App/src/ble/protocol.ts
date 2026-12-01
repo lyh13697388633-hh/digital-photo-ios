@@ -71,23 +71,43 @@ export class FrameBuffer {
 export class ScanWifiAssembler {
   private chunks = new Map<number, ScanWifiChunk>();
   private total = 0;
+  private lastChunkAt = 0;
 
   feed(chunk: ScanWifiChunk): { s: string; r: number }[] | null {
     this.total = chunk.total;
     this.chunks.set(chunk.index, chunk);
+    this.lastChunkAt = Date.now();
     if (this.chunks.size < this.total) return null;
+    const merged = this.collect();
+    this.reset();
+    return merged;
+  }
+
+  /**
+   * Whatever has arrived so far. A dropped chunk used to mean the whole scan was
+   * thrown away and the user watched a spinner time out.
+   */
+  snapshot(): { list: { s: string; r: number }[]; complete: boolean; idleMs: number } {
+    return {
+      list: this.collect(),
+      complete: this.total > 0 && this.chunks.size >= this.total,
+      idleMs: this.lastChunkAt ? Date.now() - this.lastChunkAt : 0,
+    };
+  }
+
+  private collect(): { s: string; r: number }[] {
     const merged: { s: string; r: number }[] = [];
     for (let i = 0; i < this.total; i++) {
       const part = this.chunks.get(i);
       if (part) merged.push(...part.list);
     }
-    this.reset();
     return merged;
   }
 
   reset() {
     this.chunks.clear();
     this.total = 0;
+    this.lastChunkAt = 0;
   }
 }
 

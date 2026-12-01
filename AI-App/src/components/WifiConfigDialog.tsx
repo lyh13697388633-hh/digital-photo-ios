@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -68,10 +68,15 @@ export function WifiConfigDialog({
   const [showPwd, setShowPwd] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [manual, setManual] = useState(false);
+  /** Expanding once per open keeps a list the user collapsed from popping back. */
+  const autoExpanded = useRef(false);
   const t = useT();
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      autoExpanded.current = false;
+      return;
+    }
     setSsid("");
     setPwd("");
     setShowPwd(false);
@@ -88,6 +93,18 @@ export function WifiConfigDialog({
     const cur = networks.find((n) => n.current);
     if (cur) setSsid((prev) => prev || cur.s);
   }, [visible, networks, manual]);
+
+  /**
+   * On iOS the frame's scan is the only list there is, and a collapsed picker on a
+   * phone that cannot list networks at all reads as "this app has no Wi-Fi list".
+   */
+  useEffect(() => {
+    if (!visible || manual || scanning || autoExpanded.current) return;
+    if (Platform.OS === "android") return;
+    if (!networks.some((n) => !n.known)) return;
+    autoExpanded.current = true;
+    setListOpen(true);
+  }, [visible, networks, manual, scanning]);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
