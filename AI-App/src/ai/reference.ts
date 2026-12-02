@@ -1,7 +1,7 @@
 import { Image } from "react-native";
 import * as ImageManipulator from "expo-image-manipulator";
 import { File } from "expo-file-system";
-import { AiError } from "./dashscope";
+import { AiError } from "./imageApi";
 
 const MAX_EDGE = 1600;
 const MAX_BYTES = 10 * 1024 * 1024;

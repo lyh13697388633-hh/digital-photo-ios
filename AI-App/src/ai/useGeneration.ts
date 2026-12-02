@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { MessageKey } from "../i18n/zh";
-import { describeAiError, generateImage } from "./dashscope";
+import { describeAiError, generateImage, type AiQuota } from "./imageApi";
 import { prepareReference } from "./reference";
-import { getApiKey, getApiHost } from "../store/aiSettings";
 import { addWork, type AiWork } from "../store/aiWorks";
 
 export type GenerationStage = "submit" | "queued" | "running";
@@ -19,13 +18,6 @@ export interface GenerationInput {
   refUri?: string | null;
 }
 
-/** Style tags steer the prompt; keys are the Chinese source strings used in the UI. */
-const STYLE_PROMPTS: Record<string, string> = {
-  真实摄影: "，真实摄影风格，自然光影，照片级细节",
-  温馨插画: "，温馨插画风格，柔和色彩，手绘质感",
-  水彩: "，水彩画风格，透明水彩晕染",
-};
-
 export interface GenerationError {
   key: MessageKey;
   msg?: string;
@@ -34,33 +26,28 @@ export interface GenerationError {
 export function useGeneration() {
   const [stage, setStage] = useState<GenerationStage | null>(null);
   const [error, setError] = useState<GenerationError | null>(null);
+  const [quota, setQuota] = useState<AiQuota | null>(null);
   const running = useRef(false);
 
   const run = useCallback(async (input: GenerationInput): Promise<AiWork | null> => {
     if (running.current) return null;
-    const apiKey = getApiKey();
-    if (!apiKey) {
-      setError({ key: "AI 服务未配置" });
-      return null;
-    }
     running.current = true;
     setError(null);
-    const cred = { key: apiKey, host: getApiHost() };
     try {
       const ref = input.refUri ? await prepareReference(input.refUri) : null;
-      const finalPrompt = input.idea + (STYLE_PROMPTS[input.style] ?? "");
       setStage("submit");
-      const urls = await generateImage(
-        cred,
-        { prompt: finalPrompt, images: ref ? [ref.dataUrl] : undefined },
+      const result = await generateImage(
+        { idea: input.idea, style: input.style, reference: ref?.dataUrl },
         setStage,
       );
-      return await addWork(urls[0], {
+      setQuota(result.quota);
+      return await addWork(result.url, {
         title: input.idea,
         idea: input.idea,
-        prompt: finalPrompt,
+        prompt: result.prompt,
         style: input.style,
         mode: ref ? "i2i" : "t2i",
+        model: result.model,
         refUri: ref?.uri,
       });
     } catch (e) {
@@ -74,5 +61,5 @@ export function useGeneration() {
 
   const clearError = useCallback(() => setError(null), []);
 
-  return { stage, error, run, clearError };
+  return { stage, error, quota, run, clearError };
 }

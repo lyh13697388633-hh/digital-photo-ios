@@ -207,3 +207,25 @@ model SysLoginLog {
   @@index([username])
   @@map("sys_login_log")
 }
+
+enum AiTaskStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model AiGeneration {
+  id             Int      @id @default(autoincrement())
+  deviceId       String   @map("device_id") @db.VarChar(64)
+  ip             String?  @db.VarChar(50)
+  provider       String   @db.VarChar(30)
+  model          String   @db.VarChar(80)
+  upstreamTaskId String   @unique @map("upstream_task_id") @db.VarChar(64)
+  status         AiTaskStatus @default(PENDING)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([deviceId, status])
+  @@index([ip, createdAt])
+  @@index([createdAt])
+  @@map("ai_generation")
+}

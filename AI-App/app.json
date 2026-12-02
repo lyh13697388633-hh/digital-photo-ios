@@ -60,6 +60,7 @@
       "typedRoutes": true
     },
     "extra": {
+      "apiBaseUrl": "",
       "router": {},
       "eas": {
         "projectId": "7b0b4ed0-e32f-45ef-9d39-065cff117aac"

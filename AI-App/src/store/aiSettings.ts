@@ -1,71 +1,67 @@
-import { useSyncExternalStore } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 
-const K_KEY = "ai.dashscopeKey";
-const K_HOST = "ai.dashscopeHost";
+const K_BASE = "ai.apiBase";
+const K_DEVICE = "ai.deviceId";
 
-// 测试期内置（方案 B）：Key 可被从安装包提取，正式发布前必须移除并改走中转服务。
-const BUILT_IN_KEY =
-  "sk-ws-H.YYLHXHL.FuDt.MEYCIQD4D8nNn9Py4-bhkXFDF8ObONxaTYBlN2fgELMvDcqunAIhAOC1ejRLwuPFBtccjCOYA8UgxJMiZkgjuXYcPr39sZND";
+/** Baked at build time from app.json's expo.extra.apiBaseUrl. */
+const BUILT_IN_BASE =
+  ((Constants.expoConfig?.extra as { apiBaseUrl?: string } | undefined)?.apiBaseUrl ?? "").replace(/\/+$/, "");
 
-export const DEFAULT_HOST = "https://ws-zz6qyyvsb8a0htde.cn-beijing.maas.aliyuncs.com";
+let apiBase: string | null = null;
+let deviceId: string | null = null;
 
-let apiKey: string | null = null;
-let apiHost: string = DEFAULT_HOST;
-const listeners = new Set<() => void>();
+/** Accepts a bare host or a full URL copied from the deployment notes. */
+function normalizeBase(raw: string): string {
+  let base = raw.trim().replace(/\/+$/, "");
+  if (!base) return "";
+  if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
+  return base;
+}
 
-const emit = () => listeners.forEach((l) => l());
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
-
-/** Accepts a bare domain or a full endpoint URL copied from the console. */
-export function normalizeHost(raw: string): string {
-  let host = raw.trim().replace(/\/+$/, "");
-  if (!host) return DEFAULT_HOST;
-  if (!/^https?:\/\//i.test(host)) host = `https://${host}`;
-  return host.replace(/\/(compatible-mode|api)\/v1.*$/i, "");
+/**
+ * The only identity an anonymous install has, and the key the server counts its
+ * free allowance against. Not a secret: reinstalling mints a new one.
+ */
+function mintDeviceId(): string {
+  const rand = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
+  return `${Date.now().toString(36)}${rand()}${rand()}`.slice(0, 32);
 }
 
 export async function initAiSettings(): Promise<void> {
-  apiKey = (await AsyncStorage.getItem(K_KEY)) || null;
-  apiHost = normalizeHost((await AsyncStorage.getItem(K_HOST)) ?? "");
-  emit();
+  const [storedBase, storedDevice] = await Promise.all([
+    AsyncStorage.getItem(K_BASE),
+    AsyncStorage.getItem(K_DEVICE),
+  ]);
+  apiBase = storedBase ? normalizeBase(storedBase) : null;
+  if (storedDevice) {
+    deviceId = storedDevice;
+  } else {
+    deviceId = mintDeviceId();
+    await AsyncStorage.setItem(K_DEVICE, deviceId);
+  }
 }
 
-export function getApiKey(): string | null {
-  return apiKey ?? BUILT_IN_KEY;
+export function getApiBase(): string {
+  return apiBase ?? BUILT_IN_BASE;
 }
 
-export function getApiHost(): string {
-  return apiHost;
+/** The locally stored override only, so the settings field can show "unset" separately. */
+export function getApiBaseOverride(): string {
+  return apiBase ?? "";
 }
 
-export function useApiKey(): string | null {
-  return useSyncExternalStore(subscribe, getApiKey);
+export function isApiConfigured(): boolean {
+  return getApiBase().length > 0;
 }
 
-export async function setApiKey(key: string): Promise<void> {
-  apiKey = key;
-  emit();
-  await AsyncStorage.setItem(K_KEY, key);
+export function getDeviceId(): string {
+  return deviceId ?? "unknown-device";
 }
 
-export async function setApiHost(raw: string): Promise<void> {
-  apiHost = normalizeHost(raw);
-  emit();
-  await AsyncStorage.setItem(K_HOST, apiHost);
-}
-
-export async function clearApiKey(): Promise<void> {
-  apiKey = null;
-  apiHost = DEFAULT_HOST;
-  emit();
-  await AsyncStorage.removeItem(K_KEY);
-  await AsyncStorage.removeItem(K_HOST);
-}
-
-export function maskKey(key: string): string {
-  return key.length <= 8 ? "****" : `${key.slice(0, 3)}****${key.slice(-4)}`;
+/** Empty string clears the override and falls back to the build-time address. */
+export async function setApiBase(raw: string): Promise<void> {
+  apiBase = normalizeBase(raw);
+  if (apiBase) await AsyncStorage.setItem(K_BASE, apiBase);
+  else await AsyncStorage.removeItem(K_BASE);
 }
