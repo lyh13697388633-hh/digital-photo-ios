@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, Dialog, HelperText, Portal, Text } from "react-native-paper";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -7,34 +7,51 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../src/i18n";
 import { ImeTextInput } from "../src/components/ImeTextInput";
 import { palette } from "../src/theme";
-import { clearApiKey, DEFAULT_HOST, getApiHost, maskKey, setApiKey, setApiHost, useApiKey } from "../src/store/aiSettings";
-import { IMAGE_MODEL } from "../src/ai/dashscope";
+import { describeAiError, fetchServiceInfo, type AiServiceInfo } from "../src/ai/imageApi";
+import { getApiBase, getApiBaseOverride, setApiBase } from "../src/store/aiSettings";
 
 const CARD_BG = "#FBF8F2";
 const CARD_BORDER = "#EFE8DC";
-const KEY_URL = "https://help.aliyun.com/zh/model-studio/get-api-key";
+const PLACEHOLDER = "#B8B0A6";
 
 export default function AiSettings() {
   const insets = useSafeAreaInsets();
   const t = useT();
   const router = useRouter();
-  const apiKey = useApiKey();
-  const [draft, setDraft] = useState("");
-  const [initialHost] = useState(() => (getApiHost() === DEFAULT_HOST ? "" : getApiHost()));
-  const [hostDraft, setHostDraft] = useState(initialHost);
-  const [visible, setVisible] = useState(false);
+  const [draft, setDraft] = useState(getApiBaseOverride);
+  const [info, setInfo] = useState<AiServiceInfo | null>(null);
+  const [probing, setProbing] = useState(true);
+  const [probeError, setProbeError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
 
-  const canSave = draft.trim().length > 0 || hostDraft !== initialHost;
+  const probe = useCallback(() => {
+    setProbing(true);
+    setProbeError(null);
+    fetchServiceInfo()
+      .then(setInfo)
+      .catch((e) => {
+        const described = describeAiError(e);
+        setProbeError(t(described.key, { msg: described.msg ?? "" }));
+      })
+      .finally(() => setProbing(false));
+  }, [t]);
+
+  useEffect(probe, [probe]);
 
   const save = async () => {
-    if (!canSave) return;
-    if (draft.trim()) await setApiKey(draft.trim());
-    await setApiHost(hostDraft);
-    setDraft("");
-    setNotice(t("Key 已保存"));
+    await setApiBase(draft);
+    setNotice(t("服务地址已保存"));
+    probe();
   };
+
+  const reset = async () => {
+    setDraft("");
+    await setApiBase("");
+    setNotice(t("已恢复默认地址"));
+    probe();
+  };
+
+  const builtIn = getApiBase();
 
   return (
     <ScrollView
@@ -53,75 +70,88 @@ export default function AiSettings() {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.label}>{t("阿里云百炼 API Key")}</Text>
+        <Text style={styles.label}>{t("服务状态")}</Text>
+        {probing ? (
+          <View style={styles.statusRow}>
+            <ActivityIndicator size="small" color={palette.primary} />
+            <Text style={styles.statusValue}>{t("正在读取服务状态…")}</Text>
+          </View>
+        ) : info?.ready ? (
+          <>
+            <View style={styles.statusRow}>
+              <Ionicons name="checkmark-circle" size={18} color={palette.accent} />
+              <Text style={[styles.statusValue, styles.statusOk]}>{t("服务正常")}</Text>
+            </View>
+            <Text style={styles.statusLine}>{t("出图模型：{model}", { model: info.model })}</Text>
+            <Text style={styles.statusLine}>
+              {t("剩余免费次数：{n}", { n: info.quota.remaining })}
+            </Text>
+          </>
+        ) : (
+          <View style={styles.statusRow}>
+            <Ionicons name="alert-circle" size={18} color={palette.danger} />
+            <Text style={[styles.statusValue, styles.statusBad]}>
+              {probeError ?? t("AI 服务未就绪，请联系开发者")}
+            </Text>
+          </View>
+        )}
+        <View style={styles.btnRow}>
+          <Button
+            mode="outlined"
+            textColor={palette.primary}
+            disabled={probing}
+            onPress={probe}
+            style={styles.btn}
+          >
+            {t("重试")}
+          </Button>
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>{t("服务地址（可选）")}</Text>
         <View style={styles.inputRow}>
           <ImeTextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={apiKey ? maskKey(apiKey) : t("输入 sk- 开头的 Key")}
-            placeholderTextColor="#B8B0A6"
-            secureTextEntry={!visible}
+            placeholder={builtIn || t("未配置")}
+            placeholderTextColor={PLACEHOLDER}
             autoCapitalize="none"
             autoCorrect={false}
-            style={styles.input}
-          />
-          <Pressable onPress={() => setVisible((v) => !v)} hitSlop={8}>
-            <Ionicons
-              name={visible ? "eye-off-outline" : "eye-outline"}
-              size={20}
-              color={palette.textSecondary}
-            />
-          </Pressable>
-        </View>
-        <HelperText type="info" visible>
-          {t("API Key 仅保存在本机，用于直连阿里云百炼；不会上传到任何服务器。")}
-        </HelperText>
-
-        <Text style={styles.label}>{t("服务地址（可选）")}</Text>
-        <View style={styles.inputRow}>
-          <ImeTextInput
-            value={hostDraft}
-            onChangeText={setHostDraft}
-            placeholder={DEFAULT_HOST}
-            placeholderTextColor="#B8B0A6"
-            autoCapitalize="none"
-            autoCorrect={false}
+            keyboardType="url"
             style={styles.input}
           />
         </View>
         <HelperText type="info" visible>
-          {t("业务空间 Key 需填控制台给出的 apiHost 域名；留空使用默认地址。")}
+          {t("仅在需要连到自建或测试服务器时填写；留空使用安装包内置地址。")}
         </HelperText>
-
         <View style={styles.btnRow}>
           <Button
             mode="contained"
             buttonColor={palette.primary}
             textColor="#FFFFFF"
-            disabled={!canSave}
+            disabled={draft.trim().length === 0}
             onPress={save}
             style={styles.btn}
           >
-            {t("保存 Key")}
+            {t("保存")}
           </Button>
           <Button
             mode="outlined"
-            textColor={palette.danger}
-            disabled={!apiKey}
-            onPress={() => setConfirmClear(true)}
+            textColor={palette.textSecondary}
+            disabled={!getApiBaseOverride() && !draft}
+            onPress={reset}
             style={styles.btn}
           >
-            {t("清除 Key")}
+            {t("恢复默认地址")}
           </Button>
         </View>
-
-        <Pressable onPress={() => void Linking.openURL(KEY_URL)} hitSlop={8}>
-          <Text style={styles.link}>{t("去百炼控制台获取 Key")}</Text>
-        </Pressable>
       </View>
 
       <Text style={styles.modelNote}>
-        {t("出图模型：{image}。生成按张计费，请留意百炼账户余额。", { image: IMAGE_MODEL })}
+        {t("每次安装可免费生成 {n} 张，额度用完后需等待后续开放。描述与参考图会发送到我们的服务器用于出图。", {
+          n: info?.quota.limit ?? 10,
+        })}
       </Text>
 
       <Portal>
@@ -131,27 +161,6 @@ export default function AiSettings() {
           </Dialog.Content>
           <Dialog.Actions>
             <Button onPress={() => setNotice(null)}>{t("知道了")}</Button>
-          </Dialog.Actions>
-        </Dialog>
-
-        <Dialog visible={confirmClear} onDismiss={() => setConfirmClear(false)}>
-          <Dialog.Title>{t("清除 Key")}</Dialog.Title>
-          <Dialog.Content>
-            <Text style={styles.dialogText}>{t("清除后 AI 创意将无法生成，直到重新填写 Key。")}</Text>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button onPress={() => setConfirmClear(false)}>{t("取消")}</Button>
-            <Button
-              textColor={palette.danger}
-              onPress={() => {
-                void clearApiKey().then(() => {
-                  setConfirmClear(false);
-                  setNotice(t("Key 已清除"));
-                });
-              }}
-            >
-              {t("清除 Key")}
-            </Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>
@@ -170,8 +179,14 @@ const styles = StyleSheet.create({
     borderColor: CARD_BORDER,
     borderRadius: 20,
     padding: 16,
+    marginBottom: 16,
   },
   label: { color: palette.text, fontSize: 15, fontWeight: "700", marginBottom: 10 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  statusValue: { color: palette.text, fontSize: 14, flexShrink: 1 },
+  statusOk: { color: palette.accent, fontWeight: "600" },
+  statusBad: { color: palette.danger, fontWeight: "600" },
+  statusLine: { color: palette.textSecondary, fontSize: 13, marginTop: 8 },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -183,9 +198,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   input: { flex: 1, height: 48, fontSize: 15, color: palette.text },
-  btnRow: { flexDirection: "row", gap: 12, marginTop: 8 },
+  btnRow: { flexDirection: "row", gap: 12, marginTop: 12 },
   btn: { flex: 1, borderRadius: 24 },
-  link: { color: palette.primary, fontSize: 14, marginTop: 14 },
-  modelNote: { color: palette.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 16 },
+  modelNote: { color: palette.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 4 },
   dialogText: { color: palette.text, fontSize: 14, lineHeight: 22 },
 });

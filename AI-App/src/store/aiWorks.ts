@@ -13,6 +13,8 @@ export interface AiWork {
   prompt: string;
   style: string;
   mode: "t2i" | "i2i";
+  /** Reported by the proxy: survives a later model swap on the server. */
+  model: string;
   uri: string;
   refUri?: string;
 }

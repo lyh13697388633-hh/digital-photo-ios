@@ -185,7 +185,7 @@ export default function Profile() {
           <Dialog.Title>{t("隐私保护政策")}</Dialog.Title>
           <Dialog.Content>
             <Text>
-              {t("本 App 仅在局域网内与你的相框通信，照片与设备信息均保存在相框与本机，不会上传到任何云端服务器。")}
+              {t("本 App 通过局域网管理你的相框，照片与设备信息保存在相框与本机；使用 AI 创意时，你填写的描述与所选参考图会发送到我们的服务器用于生成图片。")}
             </Text>
           </Dialog.Content>
           <Dialog.Actions>

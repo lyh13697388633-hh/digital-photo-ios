@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../../src/i18n";
 import { ImeTextInput } from "../../src/components/ImeTextInput";
 import { palette } from "../../src/theme";
-import { useApiKey } from "../../src/store/aiSettings";
+import { fetchServiceInfo, type AiQuota } from "../../src/ai/imageApi";
 import { useAiWorks } from "../../src/store/aiWorks";
 import { STAGE_KEYS, useGeneration } from "../../src/ai/useGeneration";
 
@@ -31,18 +31,27 @@ export default function AiCreative() {
   const insets = useSafeAreaInsets();
   const t = useT();
   const router = useRouter();
-  const apiKey = useApiKey();
   const works = useAiWorks();
-  const { stage, error, run, clearError } = useGeneration();
+  const { stage, error, quota: lastQuota, run, clearError } = useGeneration();
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState<(typeof STYLES)[number]>(STYLES[0]);
   const [refUri, setRefUri] = useState<string | null>(null);
   const [inputHint, setInputHint] = useState(false);
-  const [needKey, setNeedKey] = useState(false);
+  const [serviceQuota, setServiceQuota] = useState<AiQuota | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchServiceInfo()
+      .then((info) => alive && setServiceQuota(info.quota))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const recent = works.slice(0, 2);
-  const keyError =
-    error?.key === "AI 服务未配置" || error?.key === "API Key 无效或无权限，请到 AI 服务设置检查";
+  const quota = lastQuota ?? serviceQuota;
+  const configError = error?.key === "AI 服务未就绪，请联系开发者";
 
   const pickReference = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -54,10 +63,6 @@ export default function AiCreative() {
 
   const generate = async () => {
     if (stage) return;
-    if (!apiKey) {
-      setNeedKey(true);
-      return;
-    }
     if (!prompt.trim()) {
       setInputHint(true);
       return;
@@ -148,6 +153,10 @@ export default function AiCreative() {
             {stage ? t(STAGE_KEYS[stage]) : t("生成图片")}
           </Text>
         </Pressable>
+
+        {quota ? (
+          <Text style={styles.quotaHint}>{t("剩余免费次数：{n}", { n: quota.remaining })}</Text>
+        ) : null}
       </View>
 
       <View style={styles.sectionRow}>
@@ -170,27 +179,6 @@ export default function AiCreative() {
       )}
 
       <Portal>
-        <Dialog visible={needKey} onDismiss={() => setNeedKey(false)}>
-          <Dialog.Title>{t("AI 服务未配置")}</Dialog.Title>
-          <Dialog.Content>
-            <Text style={styles.dialogText}>
-              {t("需要先在设置中填写阿里云百炼 API Key，才能生成图片。")}
-            </Text>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button onPress={() => setNeedKey(false)}>{t("取消")}</Button>
-            <Button
-              textColor={palette.accent}
-              onPress={() => {
-                setNeedKey(false);
-                router.push("/ai-settings");
-              }}
-            >
-              {t("去设置")}
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-
         <Dialog visible={!!error} onDismiss={clearError}>
           <Dialog.Title>{t("生成失败")}</Dialog.Title>
           <Dialog.Content>
@@ -198,7 +186,7 @@ export default function AiCreative() {
           </Dialog.Content>
           <Dialog.Actions>
             <Button onPress={clearError}>{t("知道了")}</Button>
-            {keyError ? (
+            {configError ? (
               <Button
                 textColor={palette.accent}
                 onPress={() => {
@@ -282,6 +270,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   generateText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700", flexShrink: 1, textAlign: "center" },
+  quotaHint: { color: palette.textSecondary, fontSize: 12, textAlign: "center", marginTop: 10 },
   sectionRow: {
     flexDirection: "row",
     alignItems: "center",
