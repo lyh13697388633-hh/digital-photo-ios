@@ -16,6 +16,7 @@ import { useT } from "../../src/i18n";
 import { ImeTextInput } from "../../src/components/ImeTextInput";
 import { palette } from "../../src/theme";
 import { fetchServiceInfo, type AiQuota } from "../../src/ai/imageApi";
+import { grantAiConsent, hasAiConsent } from "../../src/store/aiSettings";
 import { useAiWorks } from "../../src/store/aiWorks";
 import { STAGE_KEYS, useGeneration } from "../../src/ai/useGeneration";
 
@@ -38,6 +39,7 @@ export default function AiCreative() {
   const [refUri, setRefUri] = useState<string | null>(null);
   const [inputHint, setInputHint] = useState(false);
   const [serviceQuota, setServiceQuota] = useState<AiQuota | null>(null);
+  const [consentOpen, setConsentOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -61,15 +63,29 @@ export default function AiCreative() {
     if (!result.canceled && result.assets[0]) setRefUri(result.assets[0].uri);
   };
 
+  const submit = async () => {
+    setInputHint(false);
+    const work = await run({ idea: prompt.trim(), style, refUri });
+    if (work) setPrompt("");
+  };
+
   const generate = async () => {
     if (stage) return;
     if (!prompt.trim()) {
       setInputHint(true);
       return;
     }
-    setInputHint(false);
-    const work = await run({ idea: prompt.trim(), style, refUri });
-    if (work) setPrompt("");
+    if (!hasAiConsent()) {
+      setConsentOpen(true);
+      return;
+    }
+    await submit();
+  };
+
+  const agree = async () => {
+    await grantAiConsent();
+    setConsentOpen(false);
+    await submit();
   };
 
   return (
@@ -179,6 +195,26 @@ export default function AiCreative() {
       )}
 
       <Portal>
+        <Dialog visible={consentOpen} onDismiss={() => setConsentOpen(false)}>
+          <Dialog.Title>{t("AI 创作须知")}</Dialog.Title>
+          <Dialog.Content>
+            <Text style={styles.dialogText}>
+              {t("生成图片时，你填写的描述与所选参考图会发送到我们的服务器，并交给大模型服务商用于出图。成图先保存在本机，只有你主动保存才会写入相框。")}
+            </Text>
+            <Text style={[styles.dialogText, styles.dialogGap]}>
+              {t("不得用于生成违法违规或侵犯他人权益的内容。每台设备有 {n} 次免费额度。", {
+                n: quota?.limit ?? 10,
+              })}
+            </Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setConsentOpen(false)}>{t("取消")}</Button>
+            <Button textColor={palette.accent} onPress={agree}>
+              {t("同意并开始创作")}
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+
         <Dialog visible={!!error} onDismiss={clearError}>
           <Dialog.Title>{t("生成失败")}</Dialog.Title>
           <Dialog.Content>
@@ -285,4 +321,5 @@ const styles = StyleSheet.create({
   gridItem: { flex: 1 },
   workImage: { width: "100%", height: 152, borderRadius: 14, resizeMode: "cover" },
   dialogText: { color: palette.text, fontSize: 14, lineHeight: 22 },
+  dialogGap: { marginTop: 12 },
 });

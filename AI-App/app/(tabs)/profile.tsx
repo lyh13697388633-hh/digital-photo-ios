@@ -116,7 +116,7 @@ export default function Profile() {
       setResetError(
         replyFailure
           ? t("恢复出厂设置失败：{msg}", { msg: replyFailure })
-          : "相框仍在线，恢复出厂设置没有生效",
+          : t("相框仍在线，恢复出厂设置没有生效"),
       );
     }
     setResetting(false);

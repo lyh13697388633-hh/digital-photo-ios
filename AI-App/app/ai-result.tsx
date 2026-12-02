@@ -10,6 +10,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "../src/i18n";
 import type { MessageKey } from "../src/i18n/zh";
 import { palette } from "../src/theme";
+import { ImeTextInput } from "../src/components/ImeTextInput";
+import { submitReport, type ReportReason } from "../src/ai/imageApi";
 import { useDevices } from "../src/providers/DeviceProvider";
 import { AI_ALBUM_DIR } from "../src/device/api";
 import { resolveAlbumName, useAlbumNames, useAlbums } from "../src/hooks/useDeviceData";
@@ -20,6 +22,13 @@ const CARD_BG = "#FBF8F2";
 const CARD_BORDER = "#EFE8DC";
 
 type SaveStage = "connect" | "check" | "fit" | "upload";
+
+/** Codes travel to the server; only the labels are localized. */
+const REPORT_REASONS: { code: ReportReason; label: MessageKey }[] = [
+  { code: "ILLEGAL", label: "违法违规内容" },
+  { code: "RIGHTS", label: "侵犯我的权益" },
+  { code: "OTHER", label: "其他问题" },
+];
 
 export default function AiResult() {
   const insets = useSafeAreaInsets();
@@ -44,6 +53,18 @@ export default function AiResult() {
   const [saveStage, setSaveStage] = useState<SaveStage>("connect");
   const [uploadTarget, setUploadTarget] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<ReportReason | null>(null);
+  const [reportComment, setReportComment] = useState("");
+  const [reportState, setReportState] = useState<"idle" | "sending" | "done" | "error">("idle");
+
+  const closeReport = () => {
+    setReportOpen(false);
+    if (reportState === "sending") return;
+    setReportState("idle");
+    setReportReason(null);
+    setReportComment("");
+  };
 
   useEffect(() => {
     if (!api || !current) return;
@@ -79,6 +100,22 @@ export default function AiResult() {
     await Clipboard.setStringAsync(work.prompt);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const sendReport = async () => {
+    if (!reportReason || reportState === "sending") return;
+    setReportState("sending");
+    try {
+      await submitReport({
+        workId: work.id,
+        reason: reportReason,
+        comment: reportComment.trim() || undefined,
+        model: work.model,
+      });
+      setReportState("done");
+    } catch {
+      setReportState("error");
+    }
   };
 
   const save = async () => {
@@ -164,6 +201,11 @@ export default function AiResult() {
         </Text>
       </Pressable>
 
+      <Pressable onPress={() => setReportOpen(true)} hitSlop={8} style={styles.reportRow}>
+        <Ionicons name="flag-outline" size={15} color={palette.textSecondary} />
+        <Text style={styles.reportLink}>{t("举报此图片")}</Text>
+      </Pressable>
+
       <View style={styles.sectionRow}>
         <Text style={styles.sectionTitle}>{t("保存到相册")}</Text>
         <Text style={styles.sectionLink} numberOfLines={1}>
@@ -225,6 +267,60 @@ export default function AiResult() {
       ) : null}
 
       <Portal>
+        <Dialog visible={reportOpen} onDismiss={closeReport}>
+          <Dialog.Title>{t("举报此图片")}</Dialog.Title>
+          <Dialog.Content>
+            <Text style={styles.fieldLabel}>{t("举报原因")}</Text>
+            <View style={styles.reasonRow}>
+              {REPORT_REASONS.map((r) => {
+                const active = reportReason === r.code;
+                return (
+                  <Pressable
+                    key={r.code}
+                    style={[styles.reasonChip, active && styles.reasonChipActive]}
+                    onPress={() => {
+                      setReportReason(r.code);
+                      if (reportState !== "sending") setReportState("idle");
+                    }}
+                  >
+                    <Text style={[styles.reasonText, active && styles.reasonTextActive]}>
+                      {t(r.label)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <ImeTextInput
+              value={reportComment}
+              onChangeText={(v) => {
+                setReportComment(v);
+                if (reportState === "error") setReportState("idle");
+              }}
+              placeholder={t("补充说明（可选）")}
+              placeholderTextColor="#B8B0A6"
+              multiline
+              maxLength={200}
+              style={styles.reportInput}
+            />
+            {reportState === "done" ? (
+              <Text style={styles.reportDone}>{t("已提交举报，我们会尽快核查处理。")}</Text>
+            ) : null}
+            {reportState === "error" ? (
+              <Text style={styles.reportError}>{t("举报提交失败，请稍后再试")}</Text>
+            ) : null}
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={closeReport}>{t("关闭")}</Button>
+            <Button
+              textColor={palette.accent}
+              disabled={!reportReason || reportState === "sending" || reportState === "done"}
+              onPress={sendReport}
+            >
+              {t("提交举报")}
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+
         <Dialog visible={promptOpen} onDismiss={() => setPromptOpen(false)}>
           <Dialog.Title>{t("提示词")}</Dialog.Title>
           <Dialog.Content>
@@ -345,4 +441,39 @@ const styles = StyleSheet.create({
   saveHintSlow: { color: palette.accent },
   promptScroll: { maxHeight: 320 },
   dialogText: { color: palette.text, fontSize: 14, lineHeight: 22 },
+  reportRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    marginTop: 6,
+  },
+  reportLink: { color: palette.textSecondary, fontSize: 12 },
+  fieldLabel: { color: palette.text, fontSize: 14, fontWeight: "700", marginBottom: 10 },
+  reasonRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  reasonChip: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  reasonChipActive: { borderColor: palette.accent, backgroundColor: "#FDF7EF" },
+  reasonText: { color: palette.textSecondary, fontSize: 13 },
+  reasonTextActive: { color: palette.accent, fontWeight: "600" },
+  reportInput: {
+    minHeight: 64,
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: "#FFFFFF",
+    fontSize: 14,
+    color: palette.text,
+    textAlignVertical: "top",
+  },
+  reportDone: { color: palette.accent, fontSize: 13, marginTop: 10 },
+  reportError: { color: palette.danger, fontSize: 13, marginTop: 10 },
 });

@@ -142,6 +142,23 @@ export async function generateImage(
   fail("Timeout", "task did not finish in time");
 }
 
+export type ReportReason = "ILLEGAL" | "RIGHTS" | "OTHER";
+
+/** App Store 5.1.2 expects a working report path, so the record has to reach you too. */
+export async function submitReport(input: {
+  workId: string;
+  reason: ReportReason;
+  comment?: string;
+  model?: string;
+}): Promise<void> {
+  if (!isApiConfigured()) fail("NotConfigured", "api base url is not set");
+  try {
+    await api().post("/reports", input, { timeout: SUBMIT_TIMEOUT });
+  } catch (e) {
+    raiseHttpError(e);
+  }
+}
+
 export function describeAiError(e: unknown): { key: MessageKey; msg?: string } {
   if (e instanceof AiError) {
     switch (e.code) {

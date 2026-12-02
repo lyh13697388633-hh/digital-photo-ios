@@ -229,3 +229,18 @@ model AiGeneration {
   @@index([createdAt])
   @@map("ai_generation")
 }
+
+model AiReport {
+  id        Int      @id @default(autoincrement())
+  deviceId  String   @map("device_id") @db.VarChar(64)
+  ip        String?  @db.VarChar(50)
+  workId    String   @map("work_id") @db.VarChar(32)
+  reason    String   @db.VarChar(20)
+  comment   String?  @db.VarChar(500)
+  model     String?  @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([deviceId, createdAt])
+  @@index([createdAt])
+  @@map("ai_report")
+}
