@@ -25,6 +25,15 @@ export function deviceIdOf(request: Request): string {
 }
 
 /**
+ * The frame serial the firmware reports at /deviceInfo (32 uppercase hex in the wild).
+ * Uppercasing keeps one frame on one ledger row even if a batch changes its casing.
+ */
+export function snOf(request: Request): string | null {
+  const header = (request.headers.get("x-device-sn") ?? "").trim().toUpperCase();
+  return /^[A-Z0-9]{8,64}$/.test(header) ? header : null;
+}
+
+/**
  * Absent when Next is reached directly instead of through a reverse proxy.
  * Returning null keeps unrelated visitors out of one shared "unknown" bucket.
  */

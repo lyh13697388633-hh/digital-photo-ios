@@ -118,6 +118,44 @@ async function createDefaultMenus(tx: PrismaClient) {
     },
   });
 
+  const aiRoot = await tx.sysMenu.create({
+    data: {
+      name: "AI 运营",
+      type: MenuType.DIRECTORY,
+      path: "/admin/ai",
+      component: "admin/ai",
+      icon: "sparkles",
+      orderNum: 3,
+      status: Status.ACTIVE,
+    },
+  });
+
+  const aiDeviceMenu = await tx.sysMenu.create({
+    data: {
+      parentId: aiRoot.id,
+      name: "设备台账",
+      type: MenuType.MENU,
+      path: "/admin/ai/devices",
+      component: "admin/ai/devices/page",
+      perms: "ai:device:list",
+      orderNum: 1,
+      status: Status.ACTIVE,
+    },
+  });
+
+  const aiTicketMenu = await tx.sysMenu.create({
+    data: {
+      parentId: aiRoot.id,
+      name: "客服工单",
+      type: MenuType.MENU,
+      path: "/admin/ai/tickets",
+      component: "admin/ai/tickets/page",
+      perms: "ai:ticket:list",
+      orderNum: 2,
+      status: Status.ACTIVE,
+    },
+  });
+
   const buttonConfigs = [
     [userMenu.id, "用户新增", "system:user:create"],
     [userMenu.id, "用户修改", "system:user:update"],
@@ -135,6 +173,10 @@ async function createDefaultMenus(tx: PrismaClient) {
     [operLogMenu.id, "操作日志导出", "log:oper:export"],
     [loginLogMenu.id, "登录日志删除", "log:login:delete"],
     [loginLogMenu.id, "登录日志导出", "log:login:export"],
+    [aiDeviceMenu.id, "调整额度", "ai:device:grant"],
+    [aiDeviceMenu.id, "设备设置", "ai:device:update"],
+    [aiDeviceMenu.id, "导入序列号", "ai:device:import"],
+    [aiTicketMenu.id, "回复工单", "ai:ticket:reply"],
   ] as const;
 
   const buttonMenus = [] as number[];
@@ -155,7 +197,21 @@ async function createDefaultMenus(tx: PrismaClient) {
     buttonMenus.push(button.id);
   }
 
-  return [dashboard.id, systemRoot.id, userMenu.id, roleMenu.id, menuMenu.id, deptMenu.id, logRoot.id, operLogMenu.id, loginLogMenu.id, ...buttonMenus];
+  return [
+    dashboard.id,
+    systemRoot.id,
+    userMenu.id,
+    roleMenu.id,
+    menuMenu.id,
+    deptMenu.id,
+    logRoot.id,
+    operLogMenu.id,
+    loginLogMenu.id,
+    aiRoot.id,
+    aiDeviceMenu.id,
+    aiTicketMenu.id,
+    ...buttonMenus,
+  ];
 }
 
 export async function bootstrapSystem() {

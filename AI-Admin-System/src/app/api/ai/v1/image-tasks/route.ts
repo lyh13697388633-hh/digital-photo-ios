@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { aiConfig } from "@/lib/ai/config";
-import { deviceIdOf, fail, ipOf } from "@/lib/ai/http";
-import { assertQuota, peekQuota, recordGeneration } from "@/lib/ai/quota";
+import { deviceIdOf, fail, ipOf, snOf } from "@/lib/ai/http";
+import { cancelReservation, peekQuota, recordGeneration, reserveCredit } from "@/lib/ai/quota";
 import { encodeTaskId, getProvider } from "@/lib/ai/registry";
-import { AiError } from "@/lib/ai/types";
+import { AiError, type SubmitResult } from "@/lib/ai/types";
+import { AiCreditKind } from "@/generated/prisma/client";
 import { buildPrompt } from "@/lib/ai/styles";
 
 export async function POST(request: Request) {
   const cfg = aiConfig();
   const deviceId = deviceIdOf(request);
+  const sn = snOf(request);
   const ip = ipOf(request);
 
   let body: { idea: string; style?: string; reference?: string };
@@ -28,33 +30,54 @@ export async function POST(request: Request) {
     return fail(new AiError("InvalidRequest", "reference image too large", 400));
   }
 
+  const reject = (error: unknown) => {
+    console.warn(`[ai] submit rejected sn=${sn ?? "-"} device=${deviceId}`, error instanceof Error ? error.message : error);
+    return fail(error);
+  };
+
+  // Resolved before the credit moves: a service without a key must fail without spending.
+  let provider;
+  let prompt: string;
   try {
-    await assertQuota(deviceId, ip);
-    const provider = getProvider();
-    const prompt = buildPrompt(body.idea, body.style);
-    const submitted = await provider.submit({
-      prompt,
-      style: body.style,
-      reference: body.reference,
-    });
+    provider = getProvider();
+    prompt = buildPrompt(body.idea, body.style);
+  } catch (error) {
+    return reject(error);
+  }
+
+  let billing: AiCreditKind;
+  try {
+    billing = await reserveCredit({ sn, ip });
+  } catch (error) {
+    return reject(error);
+  }
+
+  let submitted: SubmitResult;
+  try {
+    submitted = await provider.submit({ prompt, style: body.style, reference: body.reference });
     await recordGeneration({
       deviceId,
+      sn,
+      billing,
       ip,
       provider: provider.id,
       model: submitted.model,
       upstreamTaskId: submitted.taskId,
     });
-    const quota = await peekQuota(deviceId);
-    console.info(`[ai] submit device=${deviceId} model=${submitted.model} remaining=${quota.remaining}`);
-    return NextResponse.json({
-      taskId: encodeTaskId(provider.id, submitted.model, submitted.taskId),
-      model: submitted.model,
-      // Returned so the App can show the wording that actually produced the picture.
-      prompt,
-      quota,
-    });
   } catch (error) {
-    console.warn(`[ai] submit rejected device=${deviceId}`, error instanceof Error ? error.message : error);
-    return fail(error);
+    // Nothing was delivered, so the frame must not have paid: the vendor rejecting a
+    // prompt, or the ledger being unreachable, both cost the user zero.
+    await cancelReservation(sn, billing);
+    return reject(error);
   }
+
+  const quota = await peekQuota(sn);
+  console.info(`[ai] submit sn=${sn ?? "-"} device=${deviceId} billing=${billing} remaining=${quota.remaining}`);
+  return NextResponse.json({
+    taskId: encodeTaskId(provider.id, submitted.model, submitted.taskId),
+    model: submitted.model,
+    // Returned so the App can show the wording that actually produced the picture.
+    prompt,
+    quota,
+  });
 }

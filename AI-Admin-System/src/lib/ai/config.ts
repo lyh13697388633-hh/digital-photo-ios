@@ -9,6 +9,8 @@ const DEFAULTS = {
   globalDailyLimit: 500,
   maxPromptChars: 500,
   maxReferenceMb: 10,
+  ticketMessageChars: 1000,
+  ticketDailyMessages: 20,
 };
 
 function num(raw: string | undefined, fallback: number): number {
@@ -25,10 +27,13 @@ export interface AiConfig {
   size: string;
   watermark: boolean;
   freeQuota: number;
+  requireProvisioned: boolean;
   ipDailyLimit: number;
   globalDailyLimit: number;
   maxPromptChars: number;
   maxReferenceBytes: number;
+  ticketMessageChars: number;
+  ticketDailyMessages: number;
 }
 
 let cached: AiConfig | null = null;
@@ -44,10 +49,13 @@ export function aiConfig(): AiConfig {
     size: process.env.AI_IMAGE_SIZE ?? DEFAULTS.size,
     watermark: process.env.AI_WATERMARK === "true",
     freeQuota: num(process.env.AI_FREE_QUOTA, DEFAULTS.freeQuota),
+    requireProvisioned: process.env.AI_REQUIRE_PROVISIONED === "true",
     ipDailyLimit: num(process.env.AI_IP_DAILY_LIMIT, DEFAULTS.ipDailyLimit),
     globalDailyLimit: num(process.env.AI_GLOBAL_DAILY_LIMIT, DEFAULTS.globalDailyLimit),
     maxPromptChars: num(process.env.AI_MAX_PROMPT_CHARS, DEFAULTS.maxPromptChars),
     maxReferenceBytes: num(process.env.AI_MAX_REFERENCE_MB, DEFAULTS.maxReferenceMb) * 1024 * 1024,
+    ticketMessageChars: num(process.env.AI_TICKET_MESSAGE_CHARS, DEFAULTS.ticketMessageChars),
+    ticketDailyMessages: num(process.env.AI_TICKET_DAILY_MESSAGES, DEFAULTS.ticketDailyMessages),
   };
   return cached;
 }

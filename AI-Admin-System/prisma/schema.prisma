@@ -63,22 +63,22 @@ model SysRole {
 }
 
 model SysMenu {
-  id        Int         @id @default(autoincrement())
-  parentId  Int?        @map("parent_id")
+  id        Int           @id @default(autoincrement())
+  parentId  Int?          @map("parent_id")
   name      String
   type      MenuType
   path      String?
   component String?
   perms     String?
   icon      String?
-  orderNum  Int         @default(0) @map("order_num")
-  visible   Boolean     @default(true)
-  status    Status      @default(ACTIVE)
-  remark    String?     @db.Text
-  createdAt DateTime    @default(now()) @map("created_at")
-  updatedAt DateTime    @updatedAt @map("updated_at")
-  parent    SysMenu?    @relation("SysMenuTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children  SysMenu[]   @relation("SysMenuTree")
+  orderNum  Int           @default(0) @map("order_num")
+  visible   Boolean       @default(true)
+  status    Status        @default(ACTIVE)
+  remark    String?       @db.Text
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+  parent    SysMenu?      @relation("SysMenuTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  SysMenu[]     @relation("SysMenuTree")
   roles     SysRoleMenu[]
 
   @@index([parentId])
@@ -86,25 +86,25 @@ model SysMenu {
 }
 
 model SysUser {
-  id          Int              @id @default(autoincrement())
-  username    String           @unique
-  nickname    String
-  passwordHash String          @map("password_hash")
-  email       String?          @unique
-  mobile      String?          @unique @db.VarChar(20)
-  deptId      Int?             @map("dept_id")
-  status      Status           @default(ACTIVE)
-  isAdmin     Boolean          @default(false) @map("is_admin")
-  lastLoginAt DateTime?        @map("last_login_at")
-  lastLoginIp String?          @map("last_login_ip")
-  remark      String?          @db.Text
-  createdAt   DateTime         @default(now()) @map("created_at")
-  updatedAt   DateTime         @updatedAt @map("updated_at")
-  dept        SysDept?         @relation(fields: [deptId], references: [id], onDelete: SetNull)
-  roles       SysUserRole[]
-  sessions    SysUserSession[]
-  operLogs    SysOperLog[]
-  loginLogs   SysLoginLog[]
+  id           Int              @id @default(autoincrement())
+  username     String           @unique
+  nickname     String
+  passwordHash String           @map("password_hash")
+  email        String?          @unique
+  mobile       String?          @unique @db.VarChar(20)
+  deptId       Int?             @map("dept_id")
+  status       Status           @default(ACTIVE)
+  isAdmin      Boolean          @default(false) @map("is_admin")
+  lastLoginAt  DateTime?        @map("last_login_at")
+  lastLoginIp  String?          @map("last_login_ip")
+  remark       String?          @db.Text
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  dept         SysDept?         @relation(fields: [deptId], references: [id], onDelete: SetNull)
+  roles        SysUserRole[]
+  sessions     SysUserSession[]
+  operLogs     SysOperLog[]
+  loginLogs    SysLoginLog[]
 
   @@index([deptId])
   @@map("sys_user")
@@ -166,22 +166,22 @@ enum LoginStatus {
 }
 
 model SysOperLog {
-  id            Int       @id @default(autoincrement())
-  userId        Int?      @map("user_id")
-  username      String?
-  module        String    @db.VarChar(50)
-  operType      OperType  @map("oper_type")
-  description   String?   @db.VarChar(500)
-  method        String?   @db.VarChar(10)
-  requestUrl    String?   @map("request_url")
-  requestParam  String?   @map("request_param") @db.Text
-  response      String?   @db.Text
-  ip            String?   @db.VarChar(50)
-  status        Status    @default(ACTIVE)
-  errorMsg      String?   @map("error_msg") @db.Text
-  operTime      DateTime  @default(now()) @map("oper_time")
-  costTime      Int?      @map("cost_time")
-  user          SysUser?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  id           Int      @id @default(autoincrement())
+  userId       Int?     @map("user_id")
+  username     String?
+  module       String   @db.VarChar(50)
+  operType     OperType @map("oper_type")
+  description  String?  @db.VarChar(500)
+  method       String?  @db.VarChar(10)
+  requestUrl   String?  @map("request_url")
+  requestParam String?  @map("request_param") @db.Text
+  response     String?  @db.Text
+  ip           String?  @db.VarChar(50)
+  status       Status   @default(ACTIVE)
+  errorMsg     String?  @map("error_msg") @db.Text
+  operTime     DateTime @default(now()) @map("oper_time")
+  costTime     Int?     @map("cost_time")
+  user         SysUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([operTime])
@@ -190,17 +190,17 @@ model SysOperLog {
 }
 
 model SysLoginLog {
-  id          Int         @id @default(autoincrement())
-  userId      Int?        @map("user_id")
-  sessionToken String?    @unique @map("session_token")
-  username    String?     @db.VarChar(50)
-  ip          String?     @db.VarChar(50)
-  userAgent   String?     @map("user_agent")
-  status      LoginStatus @default(SUCCESS)
-  loginTime   DateTime    @default(now()) @map("login_time")
-  logoutTime  DateTime?   @map("logout_time")
-  msg         String?     @db.VarChar(500)
-  user        SysUser?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  id           Int         @id @default(autoincrement())
+  userId       Int?        @map("user_id")
+  sessionToken String?     @unique @map("session_token")
+  username     String?     @db.VarChar(50)
+  ip           String?     @db.VarChar(50)
+  userAgent    String?     @map("user_agent")
+  status       LoginStatus @default(SUCCESS)
+  loginTime    DateTime    @default(now()) @map("login_time")
+  logoutTime   DateTime?   @map("logout_time")
+  msg          String?     @db.VarChar(500)
+  user         SysUser?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([loginTime])
@@ -215,16 +215,21 @@ enum AiTaskStatus {
 }
 
 model AiGeneration {
-  id             Int      @id @default(autoincrement())
-  deviceId       String   @map("device_id") @db.VarChar(64)
-  ip             String?  @db.VarChar(50)
-  provider       String   @db.VarChar(30)
-  model          String   @db.VarChar(80)
-  upstreamTaskId String   @unique @map("upstream_task_id") @db.VarChar(64)
-  status         AiTaskStatus @default(PENDING)
-  createdAt      DateTime @default(now()) @map("created_at")
+  id             Int           @id @default(autoincrement())
+  deviceId       String        @map("device_id") @db.VarChar(64)
+  /// The frame serial once the App sends one; legacy rows stay null.
+  sn             String?       @db.VarChar(64)
+  /// Which balance this picture was billed against, so a refund can undo the right one.
+  billing        AiCreditKind?
+  ip             String?       @db.VarChar(50)
+  provider       String        @db.VarChar(30)
+  model          String        @db.VarChar(80)
+  upstreamTaskId String        @unique @map("upstream_task_id") @db.VarChar(64)
+  status         AiTaskStatus  @default(PENDING)
+  createdAt      DateTime      @default(now()) @map("created_at")
 
   @@index([deviceId, status])
+  @@index([sn, status])
   @@index([ip, createdAt])
   @@index([createdAt])
   @@map("ai_generation")
@@ -243,4 +248,111 @@ model AiReport {
   @@index([deviceId, createdAt])
   @@index([createdAt])
   @@map("ai_report")
+}
+
+enum AiCreditKind {
+  FREE
+  PAID
+}
+
+enum AiTicketStatus {
+  OPEN
+  REPLIED
+  CLOSED
+}
+
+enum AiMessageAuthor {
+  USER
+  SUPPORT
+}
+
+/// One frame, keyed by the serial number the firmware reports at /deviceInfo.
+/// The allowance lives here rather than in a count of ai_generation rows so a
+/// support grant can exist before the device has generated anything.
+model AiDevice {
+  id          Int       @id @default(autoincrement())
+  sn          String    @unique @db.VarChar(64)
+  /// False while the sn is unknown to the shipped list: the frame is still served
+  /// (a missed import must not brick a paying customer) but the row is flagged.
+  provisioned Boolean   @default(false)
+  batchNo     String?   @map("batch_no") @db.VarChar(40)
+  activatedAt DateTime? @map("activated_at")
+  lastSeenAt  DateTime? @map("last_seen_at")
+  lastIp      String?   @map("last_ip") @db.VarChar(50)
+  boardModel  String?   @map("board_model") @db.VarChar(60)
+  screenModel String?   @map("screen_model") @db.VarChar(60)
+  firmware    String?   @db.VarChar(40)
+  appVersion  String?   @map("app_version") @db.VarChar(30)
+  /// Null follows AI_FREE_QUOTA so raising the global default reaches every frame
+  /// that was never given its own number.
+  freeTotal   Int?      @map("free_total")
+  freeUsed    Int       @default(0) @map("free_used")
+  paidTotal   Int       @default(0) @map("paid_total")
+  paidUsed    Int       @default(0) @map("paid_used")
+  blocked     Boolean   @default(false)
+  note        String?   @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([lastSeenAt])
+  @@index([batchNo])
+  @@map("ai_device")
+}
+
+/// Append-only: every allowance change needs an author and a reason, otherwise a
+/// disputed recharge cannot be reconstructed.
+model AiCreditGrant {
+  id           Int          @id @default(autoincrement())
+  sn           String       @db.VarChar(64)
+  kind         AiCreditKind
+  amount       Int
+  balanceAfter Int?         @map("balance_after")
+  reason       String       @db.VarChar(255)
+  operatorId   Int?         @map("operator_id")
+  operator     String?      @db.VarChar(64)
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  @@index([sn, createdAt])
+  @@index([createdAt])
+  @@map("ai_credit_grant")
+}
+
+/// One support thread per frame; the App polls, so no push channel is needed.
+/// Deliberately unlinked by foreign key: a ticket must survive a deleted device row.
+model AiTicket {
+  id               Int               @id @default(autoincrement())
+  sn               String            @db.VarChar(64)
+  deviceId         String            @map("device_id") @db.VarChar(64)
+  /// Server-issued capability: a serial number is printed on the label, so it cannot
+  /// be the only proof that this install owns the thread.
+  token            String            @unique @db.VarChar(64)
+  status           AiTicketStatus    @default(OPEN)
+  locale           String?           @db.VarChar(10)
+  appVersion       String?           @map("app_version") @db.VarChar(30)
+  ip               String?           @db.VarChar(50)
+  lastMessageAt    DateTime          @default(now()) @map("last_message_at")
+  /// The App compares this with its local read marker to show "客服已回复".
+  lastStaffReplyAt DateTime?         @map("last_staff_reply_at")
+  closedAt         DateTime?         @map("closed_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  messages         AiTicketMessage[]
+
+  @@index([status, lastMessageAt])
+  @@index([sn, createdAt])
+  @@map("ai_ticket")
+}
+
+model AiTicketMessage {
+  id        Int             @id @default(autoincrement())
+  ticketId  Int             @map("ticket_id")
+  author    AiMessageAuthor
+  authorId  Int?            @map("author_id")
+  content   String          @db.Text
+  /// Set when this reply is the one that carried a credit grant.
+  grantId   Int?            @map("grant_id")
+  createdAt DateTime        @default(now()) @map("created_at")
+  ticket    AiTicket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("ai_ticket_message")
 }
