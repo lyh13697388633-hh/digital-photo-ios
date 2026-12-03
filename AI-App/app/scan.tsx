@@ -19,6 +19,7 @@ import { GreetPayload, ScanWifiChunk } from "../src/ble/constants";
 import type { CmdReply } from "../src/ble/constants";
 import { isCmdReply, isGreet, isScanWifi, ScanWifiAssembler } from "../src/ble/protocol";
 import { DeviceApi } from "../src/device/api";
+import { reportPairing } from "../src/ai/supportApi";
 import { useDevices } from "../src/providers/DeviceProvider";
 import { loadSsidHistory, loadWifiCache, rememberSsid, saveWifiCache } from "../src/store/wifiCache";
 import { t, useT } from "../src/i18n";
@@ -760,6 +761,14 @@ export default function Scan() {
     if (direct && directRecord?.sn && info.sn !== directRecord.sn) {
       throw new Error(`该地址上的相框不是这台（${info.sn}），请重新搜索配对`);
     }
+    // Pairing is what proves a unit shipped; it runs in the background so a phone with
+    // no signal still finishes setting up, and the next boot retries.
+    void reportPairing({
+      sn: info.sn,
+      boardModel: info.board_model,
+      screenModel: info.screen_model,
+      firmware: info.version,
+    });
     if (direct) {
       await upsert({
         sn: info.sn,

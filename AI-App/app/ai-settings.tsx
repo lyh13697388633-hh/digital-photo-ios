@@ -84,7 +84,13 @@ export default function AiSettings() {
             </View>
             <Text style={styles.statusLine}>{t("出图模型：{model}", { model: info.model })}</Text>
             <Text style={styles.statusLine}>
-              {t("剩余免费次数：{n}", { n: info.quota.remaining })}
+              {info.quota.reason === "NO_DEVICE"
+                ? t("配对相框后即可使用 AI 创意")
+                : t("剩余 {n} 次（免费 {free} + 充值 {paid}）", {
+                    n: info.quota.remaining,
+                    free: info.quota.freeRemaining,
+                    paid: info.quota.paidRemaining,
+                  })}
             </Text>
           </>
         ) : (
@@ -149,7 +155,7 @@ export default function AiSettings() {
       </View>
 
       <Text style={styles.modelNote}>
-        {t("每次安装可免费生成 {n} 张，额度用完后需等待后续开放。描述与参考图会发送到我们的服务器用于出图。", {
+        {t("AI 创意按相框序列号计费，每台相框赠送 {n} 次，用完可联系客服充值。描述与参考图会发送到我们的服务器用于出图。", {
           n: info?.quota.limit ?? 10,
         })}
       </Text>

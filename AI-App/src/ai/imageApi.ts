@@ -1,6 +1,7 @@
 import axios, { AxiosError } from "axios";
 import type { MessageKey } from "../i18n/zh";
 import { getApiBase, getDeviceId, isApiConfigured } from "../store/aiSettings";
+import { getCurrentSn } from "../store/devices";
 
 const SUBMIT_TIMEOUT = 60000;
 const POLL_TIMEOUT = 30000;
@@ -26,7 +27,7 @@ interface ErrorEnvelope {
 }
 
 /** The proxy already translated vendor codes, so nothing here mentions any vendor. */
-function raiseHttpError(e: unknown): never {
+export function raiseHttpError(e: unknown): never {
   if (axios.isAxiosError(e)) {
     const data = (e as AxiosError<ErrorEnvelope>).response?.data;
     if (data?.code) fail(data.code, data.error ?? data.code);
@@ -36,17 +37,28 @@ function raiseHttpError(e: unknown): never {
   throw e;
 }
 
-function api() {
+/**
+ * The frame serial is the quota key, so it travels on every call. It is read per
+ * request rather than cached because pairing a different frame must take effect
+ * immediately, and the local read is what works while the frame itself is asleep.
+ */
+export async function apiClient() {
   return axios.create({
     baseURL: `${getApiBase()}/api/ai/v1`,
-    headers: { "X-Device-Id": getDeviceId() },
+    headers: { "X-Device-Id": getDeviceId(), "X-Device-Sn": (await getCurrentSn()) ?? "" },
   });
 }
+
+export type QuotaReason = "OK" | "NO_DEVICE" | "BLOCKED" | "UNPROVISIONED" | "EXHAUSTED";
 
 export interface AiQuota {
   used: number;
   limit: number;
   remaining: number;
+  freeRemaining: number;
+  paidRemaining: number;
+  canUse: boolean;
+  reason: QuotaReason;
 }
 
 export interface AiServiceInfo {
@@ -60,7 +72,7 @@ export interface AiServiceInfo {
 export async function fetchServiceInfo(): Promise<AiServiceInfo> {
   if (!isApiConfigured()) fail("NotConfigured", "api base url is not set");
   try {
-    const { data } = await api().get<AiServiceInfo>("/config", { timeout: POLL_TIMEOUT });
+    const { data } = await (await apiClient()).get<AiServiceInfo>("/config", { timeout: POLL_TIMEOUT });
     return data;
   } catch (e) {
     raiseHttpError(e);
@@ -103,11 +115,11 @@ export async function generateImage(
   onStage?: (stage: "queued" | "running") => void,
 ): Promise<GeneratedImage> {
   if (!isApiConfigured()) fail("NotConfigured", "api base url is not set");
-  const client = api();
+  const http = await apiClient();
 
   let task: SubmitResponse;
   try {
-    const { data } = await client.post<SubmitResponse>("/image-tasks", req, { timeout: SUBMIT_TIMEOUT });
+    const { data } = await http.post<SubmitResponse>("/image-tasks", req, { timeout: SUBMIT_TIMEOUT });
     task = data;
   } catch (e) {
     raiseHttpError(e);
@@ -118,7 +130,7 @@ export async function generateImage(
     await new Promise((r) => setTimeout(r, POLL_INTERVAL));
     let result: TaskResponse;
     try {
-      const { data } = await client.get<TaskResponse>(`/image-tasks/${task.taskId}`, { timeout: POLL_TIMEOUT });
+      const { data } = await http.get<TaskResponse>(`/image-tasks/${task.taskId}`, { timeout: POLL_TIMEOUT });
       result = data;
     } catch (e) {
       raiseHttpError(e);
@@ -153,7 +165,7 @@ export async function submitReport(input: {
 }): Promise<void> {
   if (!isApiConfigured()) fail("NotConfigured", "api base url is not set");
   try {
-    await api().post("/reports", input, { timeout: SUBMIT_TIMEOUT });
+    await (await apiClient()).post("/reports", input, { timeout: SUBMIT_TIMEOUT });
   } catch (e) {
     raiseHttpError(e);
   }
@@ -165,8 +177,14 @@ export function describeAiError(e: unknown): { key: MessageKey; msg?: string } {
       case "NotConfigured":
       case "Auth":
         return { key: "AI 服务未就绪，请联系开发者" };
-      case "QuotaExceeded":
-        return { key: "免费生成次数已用完" };
+      case "NoDevice":
+        return { key: "请先配对中国大陆版相框" };
+      case "QuotaExhausted":
+        return { key: "AI 创意次数已用完，联系客服充值" };
+      case "DeviceBlocked":
+        return { key: "这台相框已停用，请联系客服" };
+      case "Unprovisioned":
+        return { key: "这台相框未登记，请联系客服" };
       case "ServiceFull":
         return { key: "今天的服务额度已用尽，明天再试" };
       case "Throttling":

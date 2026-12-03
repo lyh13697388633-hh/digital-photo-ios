@@ -54,6 +54,8 @@ export default function AiCreative() {
   const recent = works.slice(0, 2);
   const quota = lastQuota ?? serviceQuota;
   const configError = error?.key === "AI 服务未就绪，请联系开发者";
+  const needPairing = error?.key === "请先配对中国大陆版相框";
+  const needRecharge = error?.key === "AI 创意次数已用完，联系客服充值";
 
   const pickReference = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -171,7 +173,20 @@ export default function AiCreative() {
         </Pressable>
 
         {quota ? (
-          <Text style={styles.quotaHint}>{t("剩余免费次数：{n}", { n: quota.remaining })}</Text>
+          <Text style={styles.quotaHint}>
+            {quota.reason === "NO_DEVICE"
+              ? t("配对相框后即可使用 AI 创意")
+              : t("剩余 {n} 次（免费 {free} + 充值 {paid}）", {
+                  n: quota.remaining,
+                  free: quota.freeRemaining,
+                  paid: quota.paidRemaining,
+                })}
+          </Text>
+        ) : null}
+        {quota && quota.reason === "EXHAUSTED" ? (
+          <Pressable style={styles.supportLink} onPress={() => router.push("/ai-support")}>
+            <Text style={styles.supportText}>{t("联系客服充值")}</Text>
+          </Pressable>
         ) : null}
       </View>
 
@@ -202,7 +217,7 @@ export default function AiCreative() {
               {t("生成图片时，你填写的描述与所选参考图会发送到我们的服务器，并交给大模型服务商用于出图。成图先保存在本机，只有你主动保存才会写入相框。")}
             </Text>
             <Text style={[styles.dialogText, styles.dialogGap]}>
-              {t("不得用于生成违法违规或侵犯他人权益的内容。每台设备有 {n} 次免费额度。", {
+              {t("不得用于生成违法违规或侵犯他人权益的内容。每台相框赠送 {n} 次，用完可联系客服充值。", {
                 n: quota?.limit ?? 10,
               })}
             </Text>
@@ -231,6 +246,28 @@ export default function AiCreative() {
                 }}
               >
                 {t("去设置")}
+              </Button>
+            ) : null}
+            {needPairing ? (
+              <Button
+                textColor={palette.accent}
+                onPress={() => {
+                  clearError();
+                  router.push("/devices");
+                }}
+              >
+                {t("去配对")}
+              </Button>
+            ) : null}
+            {needRecharge ? (
+              <Button
+                textColor={palette.accent}
+                onPress={() => {
+                  clearError();
+                  router.push("/ai-support");
+                }}
+              >
+                {t("联系客服充值")}
               </Button>
             ) : null}
           </Dialog.Actions>
@@ -307,6 +344,8 @@ const styles = StyleSheet.create({
   },
   generateText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700", flexShrink: 1, textAlign: "center" },
   quotaHint: { color: palette.textSecondary, fontSize: 12, textAlign: "center", marginTop: 10 },
+  supportLink: { alignSelf: "center", marginTop: 4, paddingVertical: 6, paddingHorizontal: 10 },
+  supportText: { color: palette.accent, fontSize: 13, fontWeight: "600" },
   sectionRow: {
     flexDirection: "row",
     alignItems: "center",
